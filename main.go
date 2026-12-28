@@ -37,6 +37,7 @@ type Config struct {
 	Device      string
 }
 type Worker struct {
+	profiles map[string]clientProfile
 	Config
 	keys  map[string][32]byte
 	ui    dashboard
@@ -153,13 +154,7 @@ func main() {
 		if !validClient(app) {
 			log.Fatalf("Invalid client ID %q", app)
 		}
-		b, e := os.ReadFile(webKey(app))
-		if os.IsNotExist(e) {
-			b, e = os.ReadFile(app + ".hash")
-		}
-		if e == nil && len(b) == 32 {
-			w.keys[app] = [32]byte(b)
-		}
+		w.loadClient(app)
 	}
 	cert := tls.Certificate{Certificate: [][]byte{der}, PrivateKey: ed25519.PrivateKey(read("server.key"))}
 	certs := []tls.Certificate{cert}
@@ -195,6 +190,7 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	app := r.Header.Get("X-Transcode-Client")
 	w.ui.Lock()
 	want, ok := w.keys[app]
+	profile := w.profile(app)
 	w.ui.Unlock()
 	auth := r.Header.Get("Authorization")
 	got := sha256.Sum256([]byte(strings.TrimPrefix(auth, "Bearer ")))
@@ -207,12 +203,20 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/v1/status" {
+		if !profile.permits(r.URL.Query().Get("op")) {
+			http.Error(out, "Client permission denied", 403)
+			return
+		}
 		w.capacity(out, r, app)
 		return
 	}
 	var q request
 	if r.Method != "POST" || r.URL.Path != "/v1/job" || json.NewDecoder(http.MaxBytesReader(out, r.Body, 8192)).Decode(&q) != nil {
 		http.Error(out, "Invalid request", 400)
+		return
+	}
+	if !profile.permits(q.Op) {
+		http.Error(out, "Client permission denied", 403)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Hour)

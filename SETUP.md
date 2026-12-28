@@ -25,7 +25,7 @@ Manual fallback with sudo /usr/local/sbin/brokkrmediactl pair playarr or podarr 
 
 ## Optional Synology clients
 
-Enable sign-in and use HTTPS. Open Settings → Transcoding → Add remote transcoder. Enter https://media-host:8790 if the client resolves that name, or use the LAN IP. Set Media root to the parent of the mapped folders. Click Connect with BrokkrMedia, check the requesting HTTPS origin in the dashboard and approve the connection. Return to the client and choose Test and save. This rotates the client key immediately. Use the CLI pairing commands only for manual setup. Each app trusts the paired server certificate and stores its credential in its private queue file. Protect app data backups.
+In BrokkrMedia → Clients, select Add client, choose the configured app, enter a name, select privileges and click Create client and copy the API key. In Settings → Remote Transcoding → Add connection, enter the HTTPS address, API key and media root above the mapped folders. Choose Test and save. Each app trusts the paired server certificate and stores its credential in its private queue file. Protect app data backups.
 
 Start with automatic conversion off. Scan library, convert one eligible SDR video, then verify seeking, audio and Direct Play in Plex on Apple TV. Conversion replaces the original after verification. Keep independent backups. The client removes its rollback copy after the library update succeeds. Pausing restarts interrupted work from scratch on resume. Check failures with sudo journalctl -u brokkrmedia -n 50.
 

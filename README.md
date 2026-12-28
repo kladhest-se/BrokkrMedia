@@ -50,16 +50,13 @@ Open `https://192.168.1.20:8790/` using your host’s address. Verify the self-s
 
 ## Update from the checkout
 
-Wait until the queue is idle. If your existing checkout is elsewhere, substitute its path below. Run the following to keep your configuration and pairings.
+Wait until the queue is idle. From any directory, run the updater on the Linux server.
 
 ```sh
-cd /opt/brokkrmedia/src &&
-sudo git pull --ff-only &&
-sudo env GOTOOLCHAIN=auto CGO_ENABLED=0 go build -trimpath -o brokkrmedia . &&
-sudo ./install.sh &&
-sudo systemctl restart brokkrmedia &&
-sudo /usr/local/sbin/brokkrmediactl check
+/opt/brokkrmedia/src/update.sh
 ```
+
+For a different Git checkout, pass its path as the first argument, for example `./update.sh /srv/brokkrmedia`. The script uses sudo when needed, pulls the current branch with fast-forward only, builds and installs the server, restarts the service, checks that it is active and runs `brokkrmediactl check`. It stops on the first failure. A restart interrupts running jobs.
 
 [PlayArr](https://github.com/kladhest-se/PlayArr) and [PodArr](https://github.com/kladhest-se/PodArr) include optional integrations. Other clients can use the [HTTPS API](API.md).
 
@@ -72,7 +69,7 @@ Open **Settings** beside **Worker** for parallel jobs, conversion hours, dashboa
 - **Transcoding device** under Settings → Workers lets you keep the server default, use CPU only, or select a specific GPU. At startup the worker tests H.264 and HEVC on Linux render nodes (VAAPI, including AMD and Intel) and NVIDIA GPUs (NVENC, requires nvidia-smi and a compatible driver). Both checks must pass. Explicit GPU selections require hardware encoding. A missing or unavailable saved device at startup falls back to CPU. Restart after driver or card changes. Existing jobs keep their selected encoder.
 - **Worker capacity** is available to paired clients through [GET /v1/status](API.md#worker-capacity). The worker ignores legacy PlexTokenFile settings. Library refreshes stay in PlayArr and PodArr.
 - **Parallel jobs** sets a limit of 1–8 active requests, including scans. Start with one. Clients must submit overlapping requests to use more slots. Lowering the limit lets current jobs finish.
-- **Dashboard access** requires sign-in by default. Use **Security → Dashboard sign-in** to change this without entering the password again. With sign-in off, anyone who can reach the dashboard can inspect paths and history, manage jobs and change worker limits. Restrict access to trusted devices. HTTPS, client credentials and password confirmation for new registrations remain active.
+- **Dashboard access** requires sign-in by default. Use **Security → Dashboard sign-in** to change this without entering the password again. With sign-in off, anyone who can reach the dashboard can inspect paths and history, manage jobs and change worker limits. Restrict access to trusted devices. Anyone with dashboard access can also create, rotate or revoke client keys in open mode.
 - **Jobs** combines running and pending work with recorded jobs. Search by filename or filter by status. Success means the worker sent the output. Check the client for library updates.
 - **History** charts job counts, successful transfers, failures and bytes delivered over the last 1, 6, 12 or 24 hours, 7 days, or 1, 6 or 12 months. Each chart has 24 intervals. Hover, focus or tap a bar for its time and value.
 - **Resource monitoring** records host CPU usage from Linux /proc/stat and per-device GPU activity using Linux gpu_busy_percent where available or NVIDIA nvidia-smi. These values measure general GPU activity and may differ from dedicated video engine usage. Six ten-second GPU snapshots are averaged each minute. Samples start after installation of this update and are retained for 366 days in SQLite. Charts include other applications such as Plex. Peak means the highest interval average. Missing samples appear as gaps.
@@ -91,3 +88,8 @@ Download time is separate. A speed of 1× keeps pace with the sample. Below 1× 
 ## YouTube pacing
 
 Repeated YouTube benchmarks wait two minutes after each download attempt. Set the delay to 0–3600 seconds in Settings → YouTube benchmark delay. Zero disables pacing. The timer is local to this process and resets on restart.
+
+
+### Client API keys
+
+Under **Clients**, select **Add client**, choose an unused application mapping, enter a display name and select privileges. **Scan and transcode** allows conversions. **Scan only** allows inspection without conversion. **Status only** permits connection tests and status checks. Select **Create client** to generate a key. Copy the key into the app’s Remote Transcoding settings. The key includes the server certificate and a private token. Only the token digest is stored on the server. **Rotate key** replaces it immediately. **Remove client** blocks future requests without deleting media or changing folder mappings.

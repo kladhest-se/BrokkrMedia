@@ -55,7 +55,7 @@ function render(x){
  const hour=h=>String(h).padStart(2,'0')+':00'
  $('hoursSummary').textContent=q.From===q.Until?'All day':hour(q.From)+' – '+hour(q.Until)+' · Worker time'
  openAccess=q.OpenAccess
- $('approvalAuth').hidden=!openAccess
+
  $('logout').hidden=openAccess
  $('openWarning').hidden=!openAccess
  $('accessState').textContent=openAccess?'Sign-in is off.':'Sign-in is required for admin.'
@@ -88,13 +88,7 @@ function render(x){
   jobs('pending',pending,'No matching jobs waiting')
   jobs('log',q.History,'No matching records',true)
  }
- $('apps').replaceChildren(...apps.map(([id,a])=>{
- const row=line(id,(a.Paired?'Paired':'Not paired')+' · '+a.Folders+' media folders')
- for(const [alias,path] of Object.entries(a.Roots||{}))row.firstChild.append(element('span',alias+' → '+path))
- row.firstChild.append(element('span','Finished → '+(a.Finished||'HTTPS transfer')))
- return row
- }))
- if(!apps.length)$('apps').append(line('No clients configured',''))
+ renderClients(apps)
  const test=x.Benchmark
  renderTestStats(test)
  $('state').textContent=test.Running?'Benchmarking':$('state').textContent
@@ -120,13 +114,85 @@ function signedIn(ok){
  $('logout').hidden=!ok
  document.querySelector('main').hidden=!ok
  if(!ok){
+  $('clientKey').close()
   offset=0;settings=null;drawer.close();chartTime=0;$('findJob').value=''
   $('changePassword').reset()
   delete $('source').dataset.key; $('sample').value=''
   for(const id of ['working','pending','charts','active','waiting','apps','log','system','results','testStats','stage','source'])$(id).replaceChildren()
  }
 }
+const clientPanel=$('clientKey')
+const accessLabels={convert:'Scan and transcode',scan:'Scan only',status:'Status only'}
+const appName=id=>({podarr:'PodArr',playarr:'PlayArr'})[id]||id
+let clientSnapshot='',clientSaving=false
+function renderClients(apps){
+ const snapshot=JSON.stringify(apps)
+ if(snapshot===clientSnapshot&&$('apps').childElementCount)return
+ clientSnapshot=snapshot
+ const cards=[]
+ for(const [id,a] of apps){
+  if(!a.Paired)continue
+  const card=element('button','')
+  card.className='clientCard'
+  card.append(element('b',a.Name===id?appName(id):a.Name||appName(id)),element('span','● Configured · '+appName(id)),element('span',accessLabels[a.Access]||accessLabels.convert))
+  card.onclick=()=>editClient([[id,a]],true)
+  cards.push(card)
+ }
+ const choices=apps.filter(([,a])=>!a.Paired&&a.Folders)
+ const add=element('button','')
+ add.className='clientCard addClient'
+ add.append(element('b','＋'),element('span','Add client'))
+ add.onclick=()=>editClient(choices,false)
+ $('apps').replaceChildren(...cards,add)
+}
+function editClient(choices,editing){
+ const app=$('clientApp'),name=$('clientName'),access=$('clientAccess')
+ $('clientError').textContent=''
+ $('keyTitle').textContent=editing?'Edit client':'Add client'
+ $('cancelKey').textContent='Cancel'
+ $('issued').hidden=true
+ $('clientForm').hidden=$('saveClient').hidden=!choices.length
+ if(!choices.length){
+  $('clientError').textContent='No unused application mappings. Add a mapping under Roots in config.json and restart BrokkrMedia, or edit an existing card.'
+  clientPanel.showModal()
+  return
+ }
+ $('keyTools').hidden=!editing
+ $('saveClient').textContent=editing?'Save changes':'Create client'
+ $('keyHint').textContent=editing?'The key is active. Saving changes keeps the current key. Rotate it to get a new one.':'BrokkrMedia will generate a private key when you create this client.'
+ app.replaceChildren(...choices.map(([id])=>new Option(appName(id),id)))
+ app.disabled=editing
+ access.onchange=()=>{$('clientHelp').textContent=({convert:'Check status, inspect media and submit conversion jobs.',scan:'Check status and inspect media without converting files.',status:'Check worker and job status without scanning or converting media.'})[access.value]}
+ app.onchange=()=>{
+  const [id,a]=choices[app.selectedIndex]
+  name.value=editing?a.Name||id:appName(id)
+  access.value=a.Access||'convert'
+  access.onchange()
+  $('clientFolders').replaceChildren(...Object.entries(a.Roots||{}).map(([alias,path])=>element('p',alias+' → '+path)))
+ }
+ app.onchange()
+ $('clientForm').onsubmit=e=>{
+  e.preventDefault()
+  if(!name.value.trim()){$('clientError').textContent='Enter a client name.';return}
+  clientAction(editing?'editClient':'createClient',{Name:name.value.trim(),Access:access.value})
+ }
+ $('rotateKey').onclick=()=>{if(confirm('Replace the current key immediately? Unsaved edits will be discarded.'))clientAction('rotateClient')}
+ $('removeKey').onclick=()=>{if(confirm('Remove this client and revoke its key? Media folders will stay in place.'))clientAction('revokeClient')}
+ clientPanel.showModal()
+ name.focus()
+}
+function clientAction(op,fields={}){
+ if(clientSaving)return
+ $('clientError').textContent=''
+ clientSaving=true
+ clientPanel.inert=true
+ send(op,{ID:$('clientApp').value,...fields})
+}
+clientPanel.oncancel=e=>{if(clientSaving)e.preventDefault()}
+$('cancelKey').onclick=()=>clientPanel.close()
+
 async function send(Op,data={}){
+ const clientOp=['createClient','editClient','rotateClient','revokeClient'].includes(Op)
  if(busy){if(Op!=='status')setTimeout(()=>send(Op,data),150);return}
  refreshPending=false;busy=true;clearTimeout(timer)
  try{
@@ -145,13 +211,19 @@ async function send(Op,data={}){
    throw Error(message)
   }
   const x=await r.json()
-  if(Op==='register'){
-   if(!window.opener||window.opener.closed)throw Error('Return to the app and reconnect.')
-   window.opener.postMessage({type:'brokkr-approved',digest:data.Digest,cert:x.Certificate},registration.origin)
-   $('approval').hidden=true
-   window.close()
+  if(Op==='createClient'||Op==='rotateClient'){
+   $('keyTitle').textContent='Client API key'
+   $('issuedFor').textContent=appName(data.ID)
+   $('clientForm').hidden=$('saveClient').hidden=true
+   $('issued').hidden=false
+   $('cancelKey').textContent='Done'
+   $('keyValue').value=x.Key
+   $('copyKey').textContent='Copy key'
+   $('keyValue').select()
+   refreshPending=true
    return
   }
+  if(Op==='revokeClient'||Op==='editClient'){clientPanel.close();refreshPending=true;return}
   signedIn(true)
   if(requestRevision===revision)render(x)
   if(editorOps.includes(Op)){
@@ -160,10 +232,10 @@ async function send(Op,data={}){
    $('settingsStatus').textContent=Op==='changePassword'?'Password changed.':'Settings saved.'
   }
  }catch(e){
-  const target=editorOps.includes(Op)&&drawer.open?'drawerError':$('login').hidden?'notice':'error'
+  const target=clientOp?'clientError':editorOps.includes(Op)&&drawer.open?'drawerError':$('login').hidden?'notice':'error'
   $(target).textContent=e.message||'Connection lost'
  }
- finally{if(editorOps.includes(Op))saving(false);busy=false;if($('login').hidden)timer=setTimeout(()=>send('status'),refreshPending?0:($("stopTest").hidden?3000:650))}
+ finally{if(clientOp){clientSaving=false;clientPanel.inert=false}if(editorOps.includes(Op))saving(false);busy=false;if($('login').hidden)timer=setTimeout(()=>send('status'),refreshPending?0:($("stopTest").hidden?3000:650))}
 }
 for(const id of ['from','until']){
  for(let i=0;i<24;i++)$(id).add(new Option(String(i).padStart(2,'0')+':00',i))
@@ -274,18 +346,12 @@ $('older').onclick=()=>{if(!busy){offset+=100;send('status')}}
 $('newer').onclick=()=>{if(!busy){offset=Math.max(0,offset-100);send('status')}}
 $('logout').onclick=()=>send('logout')
 $('pause').onclick=()=>send(paused?'resume':'pause')
-let registration
-if(location.hash==='#register'&&window.opener){
- window.addEventListener('message',e=>{
-  if(e.source!==window.opener||registration||!e.origin.startsWith('https://')||e.data?.type!=='brokkr-request'||!/^[a-z][a-z0-9_-]{0,62}$/.test(e.data.id)||!/^[a-f0-9]{64}$/.test(e.data.digest))return
-  registration={origin:e.origin,id:e.data.id,digest:e.data.digest}
-  $('request').textContent='Connect '+registration.id+' from '+registration.origin+'?'
-  $('approval').hidden=false
-  $('approve').onclick=()=>{send('register',{ID:registration.id,Digest:registration.digest,Password:$('approvalPassword').value});$('approvalPassword').value=''}
-  $('deny').onclick=()=>{window.opener.postMessage({type:'brokkr-denied'},e.origin);window.close()}
- })
- window.opener.postMessage({type:'brokkr-ready'},'*')
+$('copyKey').onclick=async()=>{
+ try{await navigator.clipboard.writeText($('keyValue').value);$('copyKey').textContent='Copied'}
+ catch{$('keyValue').select();$('copyKey').textContent='Copy selected text manually'}
 }
+$('closeKey').onclick=()=>$('clientKey').close()
+$('clientKey').onclose=()=>{$('keyValue').value=''}
 $('source').onchange=()=>{
  const file=$('source').value.startsWith('[')
  $('fileLabel').hidden=!file

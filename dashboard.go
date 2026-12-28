@@ -7,13 +7,14 @@ import (
 	"database/sql"
 	_ "embed"
 	"encoding/base64"
-	"encoding/hex"
+
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -315,10 +316,10 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Op, ID, Username, Password, NewPassword, Digest, Root, Path, Filter, Search, Period string
-		YouTube                                                                             bool
-		YouTubeDelay                                                                        int
-		From, Until, Offset, Parallel                                                       int
+		Op, ID, Name, Access, Username, Password, NewPassword, Digest, Root, Path, Filter, Search, Period string
+		YouTube                                                                                           bool
+		YouTubeDelay                                                                                      int
+		From, Until, Offset, Parallel                                                                     int
 	}
 	if json.NewDecoder(http.MaxBytesReader(out, r.Body, 2048)).Decode(&input) != nil {
 		http.Error(out, "Invalid request", 400)
@@ -367,27 +368,58 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 	}
 	d.prune()
 	if input.Op == "register" {
-		if d.OpenAccess {
-
-			if !d.accepts(input.Password) {
-				http.Error(out, "Confirm the administrator password to register a client.", 403)
-				return
-			}
-		}
+		http.Error(out, "Create a client API key in Clients instead.", 403)
+		return
+	}
+	if input.Op == "editClient" || input.Op == "createClient" || input.Op == "rotateClient" || input.Op == "revokeClient" {
 		id := input.ID
-		hash, e := hex.DecodeString(input.Digest)
-		if !validClient(id) || len(w.Roots[id]) == 0 || e != nil || len(hash) != 32 {
+		if !validClient(id) || len(w.Roots[id]) == 0 {
 			http.Error(out, "Configure this client’s media folders first", 400)
 			return
 		}
-		cert, e := os.ReadFile("server.der")
-		if e != nil || saveWebKey(id, hash) != nil {
-			http.Error(out, "Cannot save client registration", 500)
+		_, exists := w.keys[id]
+		if exists == (input.Op == "createClient") {
+			http.Error(out, "Client status changed. Refresh Clients and try again.", 409)
 			return
 		}
-		w.keys[id] = [32]byte(hash)
+		if input.Op == "revokeClient" {
+			// An empty override prevents fallback to a previous CLI credential on restart.
+			if saveWebKey(id, nil) != nil {
+				http.Error(out, "Cannot revoke key", 500)
+				return
+			}
+			delete(w.keys, id)
+			delete(w.profiles, id)
+			h.Set("Content-Type", "application/json")
+			json.NewEncoder(out).Encode(map[string]bool{"Revoked": true})
+			return
+		}
+		profile := w.profile(id)
+		if input.Op == "editClient" || input.Op == "createClient" && (input.Name != "" || input.Access != "") {
+			profile = clientProfile{strings.TrimSpace(input.Name), input.Access}
+			if !profile.valid() {
+				http.Error(out, "Choose a name and a valid permission level.", 400)
+				return
+			}
+		}
+		if input.Op == "editClient" {
+			if w.storeClient(id, profile, w.keys[id]) != nil {
+				http.Error(out, "Cannot save client", 500)
+				return
+			}
+			h.Set("Content-Type", "application/json")
+			json.NewEncoder(out).Encode(map[string]bool{"Saved": true})
+			return
+		}
+		cert, e := os.ReadFile("server.der")
+		secret := rand.Text() + rand.Text()
+		hash := sha256.Sum256([]byte(secret))
+		if e != nil || len(cert) == 0 || w.storeClient(id, profile, hash) != nil {
+			http.Error(out, "Cannot save client key", 500)
+			return
+		}
 		h.Set("Content-Type", "application/json")
-		json.NewEncoder(out).Encode(map[string]string{"Certificate": base64.RawURLEncoding.EncodeToString(cert)})
+		json.NewEncoder(out).Encode(map[string]string{"Key": id + "." + base64.RawURLEncoding.EncodeToString(cert) + "." + secret})
 		return
 	}
 	if input.Op == "changePassword" {
@@ -532,7 +564,7 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 	clients := map[string]any{}
 	for id, roots := range w.Roots {
 		_, paired := w.keys[id]
-		clients[id] = map[string]any{"Paired": paired, "Folders": len(roots), "Roots": roots, "Finished": w.Finished[id]}
+		clients[id] = map[string]any{"Name": w.profile(id).Name, "Access": w.profile(id).Access, "Paired": paired, "Folders": len(roots), "Roots": roots, "Finished": w.Finished[id]}
 	}
 	h.Set("Content-Type", "application/json")
 	view := d.ledger
