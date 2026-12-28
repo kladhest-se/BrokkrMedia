@@ -41,3 +41,7 @@ Send GET /v1/status with the same TLS and client headers as /v1/job. Use the opt
 FreeSlots reports immediately available slots for new work. It drops to zero during pauses, benchmarks, closed conversion hours, and queued work with priority. Scans ignore conversion hours. No job names or paths are returned.
 
 Status is a snapshot. Send the optional X-Brokkr-Queue header with value skip on a new POST /v1/job to avoid adding a waiting entry if another client takes the slot first. A Waiting reply allows a later capacity check. Keep an accepted stream on its original worker. Never automatically resubmit an ambiguous transfer failure to another worker.
+
+## Job status
+
+Read the JobID from the conversion response or X-Brokkr-Job-ID header. GET /v1/jobs/{JobID} with the same bearer token and X-Transcode-Client returns the latest attempt with State, Percent, Detail, Size and a one-based Position when queued. Unknown jobs and jobs belonging to another client return 404. Keep the original stream open for delivery and retry waiting requests as before. Server completion describes delivery. The client verifies and imports the file separately.

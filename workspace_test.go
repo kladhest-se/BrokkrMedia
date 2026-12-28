@@ -13,7 +13,7 @@ func TestWorkspace(t *testing.T) {
 		if err := c.prepareStorage(); err != nil {
 			t.Fatal(err)
 		}
-		for _, name := range []string{"working", "finished/playarr", "finished/podarr"} {
+		for _, name := range []string{"queue", "working", "finished/playarr", "finished/podarr"} {
 			if st, err := os.Stat(filepath.Join(base, name)); err != nil || !st.IsDir() {
 				t.Fatal(name, err)
 			}

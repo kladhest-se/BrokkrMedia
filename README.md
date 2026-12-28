@@ -36,7 +36,7 @@ sudo /usr/local/sbin/brokkrmediactl check
 
 - Set `Listen` to the host’s LAN IP and port, for example `192.168.1.20:8790`. Restrict access to trusted clients and administrators.
 - In `Roots`, map each client library folder name to its Linux mount path. For example, map `media-video-tv` to `/mnt/media/media-video-tv`. Give the `brokkrmedia` user read access.
-- Set `BaseDir` to an existing writable directory outside your libraries. BrokkrMedia creates `working` and `finished/<client>`. See [shared storage](SETUP.md#worker-storage) for permissions and migration.
+- Set `BaseDir` to an existing writable directory outside your libraries. BrokkrMedia creates `queue`, `working` and `finished/<client>`. See [shared storage](SETUP.md#worker-storage) for permissions and migration.
 - Check for ffprobe, AAC, libx264 and libx265. VAAPI is optional. The check should report both binaries under `/opt/brokkrmedia/tools`. If either is missing, rerun `sudo ./install.sh` from the checkout while idle and restart the service. To install offline, supply both root-owned executables there before installation.
 
 ### 3. Start the service

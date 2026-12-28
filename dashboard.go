@@ -44,6 +44,7 @@ type ledger struct {
 	Queue, History []entry
 }
 type dashboard struct {
+	queueFile string
 	sync.Mutex
 	ledger
 	password     []byte
@@ -61,6 +62,9 @@ type dashboard struct {
 
 func (w *Worker) loadDashboard() {
 	d := &w.ui
+	if w.BaseDir != "" {
+		d.queueFile = filepath.Join(w.BaseDir, "queue", "waiting.json")
+	}
 	d.Parallel = 1
 	d.From, d.Until = w.From, w.Until
 	d.sessions = make(map[string]time.Time)
@@ -78,14 +82,19 @@ func (w *Worker) loadDashboard() {
 			d.record(*job)
 		}
 		clear(d.Running)
-		d.persist()
 	}
+	d.persist()
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 	d.encoderInfo = w.capabilities(ctx, "")
 }
 func (d *dashboard) persist() {
 	e := d.saveState()
+	if e == nil && d.queueFile != "" {
+		waiting := append([]entry{}, d.Queue...)
+		raw, _ := json.Marshal(waiting)
+		e = save(d.queueFile, raw)
+	}
 	d.lastError = ""
 	if e != nil {
 		d.lastError = "Unable to save dashboard state. Check storage permissions."
@@ -127,14 +136,18 @@ func (d *dashboard) prune() {
 	}
 }
 
+func jobKey(app string, q request) string {
+	raw, _ := json.Marshal([]any{app, q})
+	return fmt.Sprintf("%x", sha256.Sum256(raw))
+}
+
 // A waiting client retries /v1/job to collect its stream. Never run orphaned work.
 func (d *dashboard) begin(app string, q request, stop context.CancelFunc, allowed bool) (*entry, result) {
 	d.Lock()
 	defer d.Unlock()
 	d.prune()
 	now := time.Now().Unix()
-	raw, _ := json.Marshal([]any{app, q})
-	key := fmt.Sprintf("%x", sha256.Sum256(raw))
+	key := jobKey(app, q)
 	if d.Running[key] != nil {
 		return nil, result{State: "Waiting", Detail: "Already running"}
 	}

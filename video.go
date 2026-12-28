@@ -221,6 +221,22 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 	}
 	output.Seek(0, 0)
 	res.Detail = fmt.Sprintf("%dp · %s · %s", v.Height, v.Codec, a.Codec)
+	// Both delivery modes use the instance workspace. Keep verified output
+	// private until the client has a complete file to read.
+	if w.BaseDir != "" && q.destination != "" {
+		if err := output.Sync(); err != nil {
+			return errors.New("Cannot sync verified MP4")
+		}
+		if q.Shared {
+			return publish(ctx, output, q.destination, send, res)
+		}
+		path := filepath.Join(q.destination, filepath.Base(name))
+		if err := os.Link(name, path); err != nil {
+			return errors.New("Cannot move verified MP4 to finished folder")
+		}
+		defer os.Remove(path)
+		os.Remove(name)
+	}
 	if q.Shared {
 		return publish(ctx, output, q.destination, send, res)
 	}

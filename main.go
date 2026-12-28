@@ -51,6 +51,8 @@ type request struct {
 	Size, Modified int64
 }
 type result struct {
+	JobID           string `json:",omitempty"`
+	Position        int    `json:",omitempty"`
 	File            string
 	State, Detail   string
 	Percent, Height int
@@ -186,7 +188,7 @@ func (w *Worker) allowed() bool {
 }
 func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	out.Header().Set("Cache-Control", "no-store")
-	if r.URL.Path != "/v1/job" && r.URL.Path != "/v1/status" {
+	if r.URL.Path != "/v1/job" && r.URL.Path != "/v1/status" && !strings.HasPrefix(r.URL.Path, "/v1/jobs/") {
 		w.web(out, r)
 		return
 	}
@@ -198,6 +200,10 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	got := sha256.Sum256([]byte(strings.TrimPrefix(auth, "Bearer ")))
 	if !ok || !strings.HasPrefix(auth, "Bearer ") || subtle.ConstantTimeCompare(want[:], got[:]) != 1 {
 		http.Error(out, "Unauthorized", 401)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/v1/jobs/") {
+		w.jobStatus(out, r, app)
 		return
 	}
 	if r.URL.Path == "/v1/status" {
@@ -212,7 +218,12 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Hour)
 	defer cancel()
 	var current *entry
+	var id string
 	send := func(x result) {
+		x.JobID = id
+		if x.State == "Ready" {
+			x.Percent = 100
+		}
 		if current != nil {
 			w.ui.progress(current, x)
 		}
@@ -221,8 +232,8 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		}
 		http.NewResponseController(out).Flush()
 	}
+	q.destination = w.Finished[app]
 	if q.Shared {
-		q.destination = w.Finished[app]
 		if !filepath.IsAbs(q.destination) {
 			send(result{State: "Failed", Detail: "No finished directory configured for this client"})
 			return
@@ -246,8 +257,13 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q.noQueue = r.Header.Get("X-Brokkr-Queue") == "skip"
+	id = jobKey(app, q)
+	out.Header().Set("X-Brokkr-Job-ID", id)
 	job, wait := w.ui.begin(app, q, cancel, q.Op != "convert" || w.allowed())
 	if job == nil {
+		if wait.State == "Waiting" && wait.Detail != "Queue full" {
+			_, wait.Position = w.ui.lookupJob(app, id)
+		}
 		send(wait)
 		return
 	}
@@ -291,7 +307,9 @@ func deliver(f *os.File, out io.Writer, send func(result), res result) error {
 	res.Size = n
 	res.Digest = hex.EncodeToString(h.Sum(nil))
 	send(res)
-	_, _ = io.Copy(out, f)
+	if sent, err := io.Copy(out, f); err != nil || sent != n {
+		return errors.New("Transfer interrupted")
+	}
 	return nil
 }
 func (w *Worker) capabilities(ctx context.Context, app string) string {

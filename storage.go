@@ -21,6 +21,7 @@ func (d *dashboard) openState(dir string) error {
 	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS worker (id INTEGER PRIMARY KEY, data BLOB NOT NULL);
  CREATE TABLE IF NOT EXISTS jobs (seq INTEGER PRIMARY KEY, state TEXT NOT NULL, output INTEGER NOT NULL, data BLOB NOT NULL);
  CREATE INDEX IF NOT EXISTS by_state ON jobs(state,seq);
+ CREATE INDEX IF NOT EXISTS by_remote_job ON jobs(json_extract(CAST(data AS TEXT),'$.ID'),json_extract(CAST(data AS TEXT),'$.Client'),seq);
  CREATE INDEX IF NOT EXISTS by_finish ON jobs(json_extract(CAST(data AS TEXT),'$.Finished'));
  CREATE TABLE IF NOT EXISTS usage (stamp INTEGER,name TEXT,value REAL,PRIMARY KEY(stamp,name));`)
 	if err != nil {

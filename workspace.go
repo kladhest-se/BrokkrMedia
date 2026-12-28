@@ -27,6 +27,7 @@ func (c *Config) prepareStorage() error {
 			}
 		}
 	}
+	c.BaseDir = base
 	root, err := os.OpenRoot(base)
 	if err != nil {
 		return fmt.Errorf("open BrokkrMedia base directory: %w", err)
@@ -41,6 +42,9 @@ func (c *Config) prepareStorage() error {
 			return fmt.Errorf("expected directory at %s", path)
 		}
 		return nil
+	}
+	if err = ensure("queue", 0700); err != nil {
+		return err
 	}
 	if err = ensure("working", 0700); err != nil {
 		return err

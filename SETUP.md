@@ -25,9 +25,9 @@ Manual fallback with sudo /usr/local/sbin/brokkrmediactl pair playarr or podarr 
 
 ## Optional Synology clients
 
-Enable sign-in and use HTTPS. Open Settings → Connections → Add connection → BrokkrMedia. Enter https://media-host:8790 if the client resolves that name, or use the LAN IP. Set Media root to the parent of the mapped folders. Click Connect with BrokkrMedia, check the requesting HTTPS origin in the dashboard and approve the connection. Return to the client and choose Test and save. This rotates the client key immediately. Use the CLI pairing commands only for manual setup. Each app trusts the paired server certificate and stores its credential in its private queue file. Protect app data backups.
+Enable sign-in and use HTTPS. Open Settings → Transcoding → Add remote transcoder. Enter https://media-host:8790 if the client resolves that name, or use the LAN IP. Set Media root to the parent of the mapped folders. Click Connect with BrokkrMedia, check the requesting HTTPS origin in the dashboard and approve the connection. Return to the client and choose Test and save. This rotates the client key immediately. Use the CLI pairing commands only for manual setup. Each app trusts the paired server certificate and stores its credential in its private queue file. Protect app data backups.
 
-Start with automatic conversion off. Scan library, convert one eligible SDR video, then verify seeking, audio and Direct Play in Plex on Apple TV. Conversion replaces the original after verification. Keep independent backups. Hidden .arr-*.bak originals expire after 24 hours. Pausing restarts interrupted work from scratch on resume. Check failures with sudo journalctl -u brokkrmedia -n 50.
+Start with automatic conversion off. Scan library, convert one eligible SDR video, then verify seeking, audio and Direct Play in Plex on Apple TV. Conversion replaces the original after verification. Keep independent backups. The client removes its rollback copy after the library update succeeds. Pausing restarts interrupted work from scratch on resume. Check failures with sudo journalctl -u brokkrmedia -n 50.
 
 The default is one job across all clients. Use Settings → Workers to select a transcoding device and allow up to eight jobs. It copies compatible video where possible, targets HEVC hvc1 for incompatible 4K and H.264 for smaller material, and uses MP4 with AAC up to stereo. Multichannel audio may be downmixed. HDR, high bit depth, embedded subtitles and multiple tracks are skipped. PodArr processes managed videos only. Automatic conversion in PlayArr allows the factory Best available and Up to 2160p profiles to favor higher resolution over AVC. Available resolution depends on the provider. Plex can still transcode depending on device, subtitles and playback settings.
 
@@ -45,7 +45,7 @@ The dashboard shows active and submitted waiting jobs, client folder paths, enco
 
 Use HTTPS delivery by leaving Shared base directory empty in each client. The worker still needs read access to the original files through Roots. For example, a client with media root `/media` sends `tv` and the relative filename for files in `/media/tv`. The worker resolves `tv` using that client's Roots entry.
 
-For shared delivery, mount a dedicated directory outside the media libraries and set `"BaseDir": "/mnt/brokkrmedia"` in config.json. The base must exist. On startup the worker creates `working` for temporary files and `finished/<client>` for each configured client. The default local base for new installs is `/var/cache/brokkrmedia`. Existing WorkDir and Finished settings continue to work. To migrate, finish active jobs, remove both legacy keys, set BaseDir and restart. Existing files are not moved.
+For shared delivery, mount a dedicated directory outside the media libraries and set `"BaseDir": "/mnt/brokkrmedia"` in config.json. The base must exist. On startup the worker creates `queue` for waiting job records, `working` for temporary files and `finished/<client>` for each configured client. The default local base for new installs is `/var/cache/brokkrmedia`. Existing WorkDir and Finished settings continue to work. To migrate, finish active jobs, remove both legacy keys, set BaseDir and restart. Existing files are not moved.
 
 For a custom mount use a systemd override with the actual worker path.
 
@@ -56,6 +56,6 @@ RequiresMountsFor=/mnt/brokkrmedia
 ReadWritePaths=/mnt/brokkrmedia
 ```
 
-Give the service user write access to the base. Allow each client to traverse the parent directories and read, create and delete files only in its own finished directory. Check group membership, inherited ACLs and umask. Keep working private. Enter the corresponding base path on the client in Settings → Connections → BrokkrMedia. Test and save verifies a temporary marker across both mounts.
+Give the service user write access to the base. Allow each client to traverse the parent directories and read, create and delete files only in its own finished directory. Check group membership, inherited ACLs and umask. Keep working private. Enter the corresponding base path on the client in Settings → Transcoding. Test and save verifies a temporary marker across both mounts.
 
 BrokkrMedia publishes the verified result by renaming a partial file in the finished folder. The app copies it into a hidden file beside the original, verifies size and SHA-256, then checks the original and commits the import. The finished copy is removed after successful import. Check for retained copies after failed imports or interrupted transfers. Budget space for both copies and the original. Existing downloads are visible in the library while conversion runs.

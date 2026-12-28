@@ -70,7 +70,7 @@ func downloadError(err error) string {
 	msg := strings.ToLower(string(exit.Stderr))
 	switch {
 	case strings.Contains(msg, "sign in to confirm"):
-		return "YouTube declined the anonymous request."
+		return "YouTube asked yt-dlp to sign in. The worker does not use your browser session. Try a mapped video or the generated benchmark."
 	case strings.Contains(msg, "403 forbidden"):
 		return "YouTube refused the media download (HTTP 403)."
 	case strings.Contains(msg, "429"):

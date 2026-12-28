@@ -110,7 +110,7 @@ function render(x){
   source.onchange()
  }
  $('system').replaceChildren()
- for(const [name,value] of Object.entries({'Base directory':x.BaseDir||'Individual paths','Working directory':x.Work||'/var/cache/brokkrmedia','Encoding mode':x.Mode||'auto','Transcoding device':x.Selected||x.Device,'Detected encoders':x.Encoders,'Host time':x.Time})){
+ for(const [name,value] of Object.entries({'Base directory':x.BaseDir||'Individual paths',...(x.BaseDir?{'Queue directory':x.BaseDir+'/queue','Finished directory':x.BaseDir+'/finished'}:{}),'Working directory':x.Work||'/var/cache/brokkrmedia','Encoding mode':x.Mode||'auto','Transcoding device':x.Selected||x.Device,'Detected encoders':x.Encoders,'Host time':x.Time})){
   $('system').append(element('span',name),element('b',value))
  }
 }
