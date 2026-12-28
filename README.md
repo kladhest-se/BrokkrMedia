@@ -4,11 +4,45 @@ BrokkrMedia is a self-hosted video conversion service for Linux. It reads videos
 
 Manage submitted jobs, history and conversion hours in the password-protected HTTPS dashboard. Use HTTPS delivery or a shared finished folder.
 
-## Getting started
+## Install from GitHub
 
-1. Install FFmpeg and ffprobe on a Linux x86-64 host with access to your media.
-2. Follow the [installation guide](SETUP.md) to configure the service and media folders.
-3. Approve each client in the HTTPS dashboard and scan a sample video before converting it.
+Use an x86-64 Linux host with systemd, Git, OpenSSL, Go, FFmpeg and ffprobe. On openSUSE Leap 16.1, install the build tools with `sudo zypper install git openssl go1.26`. Go can download the toolchain required by [go.mod](go.mod) on the first build.
+
+```sh
+git clone https://github.com/kladhest-se/BrokkrMedia.git
+cd BrokkrMedia
+GOTOOLCHAIN=auto CGO_ENABLED=0 go build -trimpath -o brokkrmedia .
+sudo ./install.sh
+```
+
+Save the dashboard password and certificate fingerprint printed during installation.
+
+```sh
+sudoedit /var/lib/brokkrmedia/config.json
+sudo /usr/local/sbin/brokkrmediactl check
+```
+
+- Set `Listen` to the host’s LAN IP and port, for example `192.168.1.20:8790`. Restrict access to trusted clients and administrators.
+- In `Roots`, map each NAS share name to its Linux mount path. For example, map `media-video-tv` to `/mnt/nas/media-video-tv`. Give the `brokkrmedia` user read access.
+- Check for ffprobe, AAC, libx264 and libx265. VAAPI is optional. If your system lacks codecs, put compatible `ffmpeg` and `ffprobe` binaries in `/opt/brokkrmedia/bin/` and repeat the check.
+
+```sh
+sudo systemctl enable --now brokkrmedia
+sudo systemctl status brokkrmedia --no-pager
+```
+
+Open `https://192.168.1.20:8790/` using your host’s address. Verify the self-signed certificate fingerprint before signing in. In PlayArr or PodArr, open **Settings → Connections → BrokkrMedia**, connect and approve the request in the dashboard. Test one video before enabling automatic conversion.
+
+## Update from the checkout
+
+Wait until the queue is idle. From the repository directory, run the following to keep your configuration and pairings.
+
+```sh
+git pull --ff-only &&
+GOTOOLCHAIN=auto CGO_ENABLED=0 go build -trimpath -o brokkrmedia . &&
+sudo ./install.sh &&
+sudo systemctl restart brokkrmedia
+```
 
 [PlayArr](https://github.com/kladhest-se/PlayArr) and [PodArr](https://github.com/kladhest-se/PodArr) include optional integrations. Other clients can use the [HTTPS API](API.md).
 
