@@ -75,7 +75,7 @@ func TestBenchmarkCancellation(t *testing.T) {
 	}
 }
 
-func TestOfflineBenchmarkFallback(t *testing.T) {
+func TestOfflineBenchmarkStops(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("BROKKR_TOOLS", dir)
 	// Simulate an unavailable sample directory without network access.
@@ -83,7 +83,7 @@ func TestOfflineBenchmarkFallback(t *testing.T) {
 	w.WorkDir = filepath.Join(dir, "missing")
 	w.Encoder = "cpu"
 	w.runBenchmark(context.Background(), "", "", true)
-	if w.ui.Bench.Stage != "No successful measurements" || len(w.ui.Bench.Results) != 2 || !strings.Contains(w.ui.Bench.Results[1], "Generated 2160p") {
+	if w.ui.Bench.Stage != "No successful measurements" || len(w.ui.Bench.Results) != 1 || w.ui.Bench.Running {
 		t.Fatal(w.ui.Bench)
 	}
 }
@@ -93,13 +93,13 @@ func TestPrivateRuntime(t *testing.T) {
 	tool := filepath.Join(dir, "yt-dlp")
 	script := `#!/bin/sh
 test "$1" = --js-runtimes && test "$2" = "deno:${0%/*}/deno" || exit 2
-echo sample > sample.mkv
+echo sample > video.mp4
 `
 	if err := os.WriteFile(tool, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
-	name, msg := downloadSample(context.Background(), dir, tool)
-	if name != "sample.mkv" {
+	name, msg := downloadSample(context.Background(), dir, tool, func(int64) {})
+	if name != "video.mp4" {
 		t.Fatal(msg)
 	}
 }
@@ -109,7 +109,7 @@ func TestNativeVideoDownload(t *testing.T) {
 	tool := filepath.Join(dir, "yt-dlp")
 	script := `#!/bin/sh
 case "$*" in
- *--download-sections*) echo "ERROR: ffmpeg exited" >&2; exit 1;;
+ *--download-sections*|*--ffmpeg-location*|*+ba*) echo "ERROR: ffmpeg exited" >&2; exit 1;;
  *"--downloader native"*"--max-filesize 1G"*) echo video > video.webm;;
  *) exit 2;;
 esac
@@ -118,10 +118,7 @@ esac
 		t.Fatal(e)
 	}
 	ctx := context.Background()
-	if _, msg := downloadSample(ctx, dir, tool); msg != clipFailure {
-		t.Fatal(msg)
-	}
-	if name, msg := fetchVideo(ctx, dir, tool, true); name != "video.webm" {
+	if name, msg := downloadSample(ctx, dir, tool, func(int64) {}); name != "video.webm" {
 		t.Fatal(name, msg)
 	}
 }

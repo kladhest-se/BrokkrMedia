@@ -35,7 +35,7 @@ func advice(speed float64, realFile bool) string {
 func (w *Worker) runBenchmark(ctx context.Context, base, path string, youtube bool) {
 	d := &w.ui
 	successes, expected := 0, 1
-	fallback := false
+
 	defer func() {
 		d.Lock()
 		switch {
@@ -43,8 +43,7 @@ func (w *Worker) runBenchmark(ctx context.Context, base, path string, youtube bo
 			d.Bench.Stage = "Stopped"
 		case successes == 0:
 			d.Bench.Stage = "No successful measurements"
-		case fallback:
-			d.Bench.Stage = "YouTube unavailable · generated 4K test finished"
+
 		case successes < expected:
 			d.Bench.Stage = "Some tests failed"
 		default:
@@ -99,10 +98,7 @@ func (w *Worker) runBenchmark(ctx context.Context, base, path string, youtube bo
 		d.Lock()
 		d.Bench.Results = append(d.Bench.Results, msg)
 		d.Unlock()
-		if youtube {
-			fallback = true
-			generated(3840, 2160, "HEVC")
-		}
+
 	}
 	if youtube {
 		dir, err := os.MkdirTemp(w.WorkDir, "youtube-benchmark-*")
@@ -144,21 +140,18 @@ func (w *Worker) runBenchmark(ctx context.Context, base, path string, youtube bo
 		d.Bench.Stage = "Downloading Big Buck Bunny · 4K"
 		d.Unlock()
 		start := time.Now()
-		name, msg := downloadSample(ctx, dir, tool)
-		source := "YouTube clip"
-		if msg == clipFailure && ctx.Err() == nil {
+		name, msg := downloadSample(ctx, dir, tool, func(size int64) {
 			d.Lock()
-			d.Bench.Results = append(d.Bench.Results, msg)
-			d.Bench.Stage = "Retrying 4K video with the native yt-dlp downloader"
+			d.Bench.Stage = fmt.Sprintf("Downloading 4K video with yt-dlp · %.1f MiB received", float64(size)/(1<<20))
 			d.Unlock()
-			name, msg = fetchVideo(ctx, dir, tool, true)
-			source = "YouTube 4K video only · first 30 seconds"
-		}
+		})
+		source := "YouTube 4K video only · first 30 seconds"
 		if name == "" {
 			unavailable(msg)
 			return
 		}
 		d.Lock()
+		d.Bench.Stage = "Inspecting downloaded 4K video"
 		d.Bench.Results = append(d.Bench.Results, fmt.Sprintf("%s · downloaded with yt-dlp in %.1f s", source, time.Since(start).Seconds()))
 		d.Unlock()
 		base, path = dir, name
