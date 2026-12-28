@@ -1,7 +1,7 @@
 'use strict'
 const $=id=>document.getElementById(id)
-let offset=0,openAccess=false,limitEditing=false
-let timer,busy=false,editing=false,paused=false
+let offset=0,openAccess=false,settings=null
+let timer,busy=false,paused=false
 function element(tag,text){
  const e=document.createElement(tag)
  e.textContent=text
@@ -46,13 +46,15 @@ function render(x){
  $('notice').textContent=x.Warning
  const running=Object.values(q.Running||{})
  $('state').textContent=paused?'Paused':running.length?running.length+' / '+q.Parallel+' running':'Idle'
- if(!limitEditing)$('parallel').value=q.Parallel||1
+ settings=q
+ $('limitSummary').textContent=q.Parallel===1?'1 job at a time':q.Parallel+' jobs at a time'
+ const hour=h=>String(h).padStart(2,'0')+':00'
+ $('hoursSummary').textContent=q.From===q.Until?'All day':hour(q.From)+' – '+hour(q.Until)+' · Worker time'
  openAccess=q.OpenAccess
  $('approvalAuth').hidden=!openAccess
  $('logout').hidden=openAccess
  $('openWarning').hidden=!openAccess
  $('accessState').textContent=openAccess?'Sign-in is off.':'Sign-in is required for admin.'
- $('changeAuth').textContent=openAccess?'Enable sign-in':'Disable sign-in'
  $('total').textContent=x.Stats.Jobs
  $('sent').textContent=x.Stats.Sent
  $('failed').textContent=x.Stats.Failed
@@ -92,16 +94,14 @@ function render(x){
  for(const [name,value] of Object.entries({'Working directory':x.Work||'/var/cache/brokkrmedia','Encoding mode':x.Mode||'auto','Render device':x.Device,'Detected encoders':x.Encoders,'Plex activity check':x.Plex?'Enabled':'Disabled','Host time':x.Time})){
   $('system').append(element('span',name),element('b',value))
  }
- if(!editing){$('from').value=q.From;$('until').value=q.Until}
 }
 function signedIn(ok){
  $('login').hidden=ok
  $('logout').hidden=!ok
  document.querySelector('main').hidden=!ok
  if(!ok){
-  editing=false;limitEditing=false;offset=0
+  offset=0;settings=null;drawer.close()
   $('changePassword').reset()
-  $('confirmPassword').value=''
   delete $('source').dataset.key; $('sample').value=''
   for(const id of ['active','waiting','apps','log','system','results','stage','source'])$(id).replaceChildren()
  }
@@ -118,8 +118,6 @@ async function send(Op,data={}){
   }
   if(!r.ok){
    const message=await r.text()
-   if(Op==='changePassword'){$('passwordMessage').textContent=message;return}
-   if(Op==='disableLogin'||Op==='enableLogin'){$('accessError').textContent=message;return}
    throw Error(message)
   }
   const x=await r.json()
@@ -131,40 +129,92 @@ async function send(Op,data={}){
    return
   }
   signedIn(true)
-  if(Op==='changePassword')$('passwordMessage').textContent='Password changed.'
-  if(Op==='schedule'){editing=false;$('saved').textContent=x.Warning?'Hours changed in memory only.':'Hours saved.'}
-  if(Op==='parallel'){limitEditing=false;$('limitStatus').textContent='Job limit saved.'}
   render(x)
- }catch(e){$($('login').hidden?'notice':'error').textContent=e.message||'Connection lost'}
- finally{busy=false;if($('login').hidden)timer=setTimeout(()=>send('status'),3000)}
+  if(editorOps.includes(Op)){
+   if(Op==='schedule'&&x.Warning)throw Error(x.Warning)
+   drawer.close()
+   $('settingsStatus').textContent=Op==='changePassword'?'Password changed.':'Settings saved.'
+  }
+ }catch(e){
+  const target=editorOps.includes(Op)&&drawer.open?'drawerError':$('login').hidden?'notice':'error'
+  $(target).textContent=e.message||'Connection lost'
+ }
+ finally{if(editorOps.includes(Op))saving(false);busy=false;if($('login').hidden)timer=setTimeout(()=>send('status'),3000)}
 }
 for(const id of ['from','until']){
  for(let i=0;i<24;i++)$(id).add(new Option(String(i).padStart(2,'0')+':00',i))
- $(id).onchange=()=>{editing=true;$('saved').textContent=''}
 }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('selected',x===b))
  document.querySelectorAll('section').forEach(x=>x.hidden=x.id!==b.dataset.page)
 })
 $('login').onsubmit=e=>{e.preventDefault();send('login',{Username:$('username').value,Password:$('password').value});$('password').value=''}
-$('schedule').onsubmit=e=>{e.preventDefault();send('schedule',{From:+$('from').value,Until:+$('until').value})}
+const drawer=$('drawer')
+const editorOps=['parallel','schedule','enableLogin','disableLogin','changePassword']
+const titles={limits:'Parallel jobs',schedule:'Conversion hours',access:'Dashboard sign-in',changePassword:'Change password'}
+const tabs=[...document.querySelectorAll('.subtabs button')]
+tabs.forEach((tab,i)=>{
+ tab.onclick=()=>{
+  for(const item of tabs){
+   item.setAttribute('aria-selected',item===tab)
+   item.tabIndex=item===tab?0:-1
+   $(item.getAttribute('aria-controls')).hidden=item!==tab
+  }
+  $('settingsStatus').textContent=''
+ }
+ tab.onkeydown=e=>{
+  const index={ArrowLeft:i-1,ArrowRight:i+1,Home:0,End:tabs.length-1}[e.key]
+  if(index===undefined)return
+  e.preventDefault()
+  const next=tabs[(index+tabs.length)%tabs.length]
+  next.focus();next.click()
+ }
+})
 for(let i=1;i<=8;i++)$('parallel').add(new Option(i,i))
-$('parallel').onchange=()=>{limitEditing=true;$('limitStatus').textContent=''}
-$('limits').onsubmit=e=>{e.preventDefault();send('parallel',{Parallel:+$('parallel').value})}
+$('authMode').onchange=()=>{
+ const off=$('authMode').value==='open'
+ $('accessHelp').classList.toggle('danger',off)
+ $('accessHelp').textContent=off?'Anyone who can reach the dashboard can view paths, manage jobs and change settings. Only use this on a trusted network.':'Sign in with the admin account to access the dashboard.'
+}
+document.querySelectorAll('[data-edit]').forEach(button=>button.onclick=()=>{
+ const id=button.dataset.edit
+ for(const key of Object.keys(titles))$(key).hidden=key!==id
+ $('parallel').value=settings.Parallel||1
+ $('from').value=settings.From
+ $('until').value=settings.Until
+ $('authMode').value=openAccess?'open':'required'
+ $('authMode').onchange()
+ $('drawerTitle').textContent=titles[id]
+ $('saveDrawer').setAttribute('form',id)
+ $('drawerError').textContent=$('settingsStatus').textContent=''
+ drawer.showModal()
+ $(id).querySelector('select,input:not([hidden])').focus()
+})
+function saving(value){
+ for(const id of ['saveDrawer','cancelDrawer','closeDrawer'])$(id).disabled=value
+}
+$('closeDrawer').onclick=$('cancelDrawer').onclick=()=>drawer.close()
+drawer.oncancel=e=>{if($('saveDrawer').disabled)e.preventDefault()}
+drawer.onclose=()=>$('changePassword').reset()
+function saveSetting(op,data){
+ if($('saveDrawer').disabled)return
+ $('drawerError').textContent=''
+ saving(true)
+ send(op,data)
+}
+$('schedule').onsubmit=e=>{e.preventDefault();saveSetting('schedule',{From:+$('from').value,Until:+$('until').value})}
+$('limits').onsubmit=e=>{e.preventDefault();saveSetting('parallel',{Parallel:+$('parallel').value})}
 $('changePassword').onsubmit=e=>{
  e.preventDefault()
  const NewPassword=$('newPassword').value
- if(NewPassword!==$('repeatPassword').value){$('passwordMessage').textContent='New passwords do not match.';return}
- $('passwordMessage').textContent=''
- send('changePassword',{Password:$('current').value,NewPassword})
- e.target.reset()
+ if(NewPassword!==$('repeatPassword').value){$('drawerError').textContent='New passwords do not match.';return}
+ saveSetting('changePassword',{Password:$('current').value,NewPassword})
 }
 $('access').onsubmit=e=>{
  e.preventDefault()
- if(!openAccess&&!confirm('Allow anyone who can reach this dashboard to administer BrokkrMedia?'))return
- $('accessError').textContent=''
- send(openAccess?'enableLogin':'disableLogin',{Password:$('confirmPassword').value})
- $('confirmPassword').value=''
+ const disable=$('authMode').value==='open'
+ if(disable===openAccess){drawer.close();return}
+ saveSetting(disable?'disableLogin':'enableLogin',{})
 }
 $('older').onclick=()=>{if(!busy){offset+=100;send('status')}}
 $('newer').onclick=()=>{if(!busy){offset=Math.max(0,offset-100);send('status')}}

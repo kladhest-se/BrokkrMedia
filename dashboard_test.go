@@ -71,8 +71,8 @@ func TestDashboard(t *testing.T) {
 	d.finish(j, true)
 	post(`{"Op":"parallel","Parallel":9}`, origin, c, 400)
 	post(`{"Op":"parallel","Parallel":2}`, origin, c, 200)
-	post(`{"Op":"disableLogin","Password":"wrong"}`, origin, c, 403)
-	post(`{"Op":"disableLogin","Password":"private"}`, origin, c, 200)
+	post(`{"Op":"disableLogin"}`, origin, nil, 401)
+	post(`{"Op":"disableLogin"}`, origin, c, 200)
 	post(`{"Op":"status"}`, origin, nil, 200)
 	post(`{"Op":"register"}`, origin, nil, 403)
 	post(`{"Op":"pause"}`, "https://other", nil, 403)
@@ -81,7 +81,7 @@ func TestDashboard(t *testing.T) {
 	if out.Code != 401 {
 		t.Fatal("client authentication disabled")
 	}
-	post(`{"Op":"enableLogin","Password":"private"}`, origin, nil, 204)
+	post(`{"Op":"enableLogin"}`, origin, nil, 204)
 	post(`{"Op":"status"}`, origin, c, 401)
 	c = post(`{"Op":"login","Username":"admin","Password":"private"}`, origin, nil, 200).Result().Cookies()[0]
 	post(`{"Op":"changePassword","Password":"other","NewPassword":"example password"}`, origin, c, 403)

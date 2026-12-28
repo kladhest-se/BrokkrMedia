@@ -103,3 +103,25 @@ echo sample > sample.mkv
 		t.Fatal(msg)
 	}
 }
+
+func TestNativeVideoDownload(t *testing.T) {
+	dir := t.TempDir()
+	tool := filepath.Join(dir, "yt-dlp")
+	script := `#!/bin/sh
+case "$*" in
+ *--download-sections*) echo "ERROR: ffmpeg exited" >&2; exit 1;;
+ *"--downloader native"*"--max-filesize 1G"*) echo video > video.webm;;
+ *) exit 2;;
+esac
+`
+	if e := os.WriteFile(tool, []byte(script), 0700); e != nil {
+		t.Fatal(e)
+	}
+	ctx := context.Background()
+	if _, msg := downloadSample(ctx, dir, tool); msg != clipFailure {
+		t.Fatal(msg)
+	}
+	if name, msg := fetchVideo(ctx, dir, tool, true); name != "video.webm" {
+		t.Fatal(name, msg)
+	}
+}

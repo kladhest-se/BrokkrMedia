@@ -18,26 +18,45 @@
 <p> Sent means the worker transferred the file. Check the client for library updates.</p><div class="row"><button id="newer">Newer</button><span id="range"></span><button id="older">Older</button></div><div id="log"></div></section>
 <section hidden id="clients"><h1>Clients</h1><p>Each client has separate credentials and access to its configured folders.</p><div id="apps"></div><p>Use <code>sudo brokkrmediactl pair CLIENT</code> or <code>sudo brokkrmediactl revoke CLIENT</code> on the host. Both restart the service.</p></section>
 <section hidden id="worker"><h1>Worker</h1><article id="system"></article><h2>Performance test</h2>
-<article><p>Test 1080p H.264 and 4K HEVC at 30 fps, or time the first 30 seconds of a video from a mapped folder. Only the YouTube test fetches temporary copies of yt-dlp and Deno from GitHub. It downloads a 30-second 4K sample from the Blender Foundation and prefers AV1 over VP9. Download time is separate. If the clip is unavailable, the worker tests generated 4K video at 30 fps instead. Test output is temporary. Incoming jobs wait during the test.</p>
+<article><p>Test 1080p H.264 and 4K HEVC at 30 fps, or time the first 30 seconds of a video from a mapped folder. Only the YouTube test fetches temporary copies of yt-dlp and Deno from GitHub. It downloads a 30-second 4K sample from the Blender Foundation and prefers AV1 over VP9. If FFmpeg cannot fetch the clip, yt-dlp retries with the full video-only stream (up to 1 GiB). The test measures 30 seconds and reports download time separately. Generated 4K is the final fallback. Test output is temporary. Incoming jobs wait during the test.</p>
 <form id="bench"><label>Source<select id="source"><option value="">Generated video</option></select></label>
 <label hidden id="fileLabel">Relative video path<input id="sample" placeholder="Show/episode.mkv"></label>
 <button class="primary" id="startTest">Run benchmark</button> <button type="button" hidden id="stopTest">Stop</button></form>
 <p id="stage" role="status"></p><div id="results"></div></article>
 </section>
 <section hidden id="settings"><h1>Settings</h1>
-<h2>Parallel jobs</h2>
-<form id="limits"><p>Start with one job. More jobs share GPU, CPU and storage bandwidth. Reducing the limit lets active jobs finish.</p>
-<div class="times"><label>Maximum active jobs<select id="parallel"></select></label><button class="primary">Save limit</button></div><p role="status" id="limitStatus"></p></form>
-<h2>Conversion hours</h2><form id="schedule"><p>Use host time. Equal hours allow conversions all day. Scans can run at any hour.</p><div class="times"><label>Start<select id="from"></select></label><label>End<select id="until"></select></label><button class="primary">Save hours</button></div><p id="saved" role="status"></p></form>
-<h2>Dashboard access</h2><form id="access"><p id="accessState"></p><p>Turning off sign-in gives everyone who can reach this dashboard access to jobs and settings. HTTPS and client credentials stay enabled. Changing access or registering a client still requires the admin password.</p>
-<label>Confirm admin password<input required id="confirmPassword" type="password" autocomplete="current-password"></label><button id="changeAuth"></button><p class="danger" id="accessError" role="alert"></p></form>
-<h2>Change password</h2>
-<form id="changePassword">
-<p>Changing the admin password signs out all dashboard sessions. Client connections stay paired.</p>
-<input hidden autocomplete="username" value="admin">
+<div class="subtabs" role="tablist" aria-label="Settings">
+<button role="tab" id="workersTab" aria-selected="true" aria-controls="workersPanel">Workers</button>
+<button role="tab" id="usersTab" tabindex="-1" aria-selected="false" aria-controls="usersPanel">Users</button>
+<button role="tab" id="securityTab" tabindex="-1" aria-selected="false" aria-controls="securityPanel">Security</button>
+</div>
+<div role="tabpanel" id="workersPanel" aria-labelledby="workersTab">
+<article class="row"><div><b>Parallel jobs</b><span id="limitSummary"></span></div><button data-edit="limits" aria-label="Edit parallel jobs">Edit</button></article>
+<article class="row"><div><b>Conversion hours</b><span id="hoursSummary"></span></div><button data-edit="schedule" aria-label="Edit conversion hours">Edit</button></article>
+</div>
+<div role="tabpanel" id="usersPanel" aria-labelledby="usersTab" hidden>
+<article class="row"><div><b>admin</b><span>Dashboard administrator</span></div><button data-edit="changePassword">Change password</button></article>
+</div>
+<div role="tabpanel" id="securityPanel" aria-labelledby="securityTab" hidden>
+<article class="row"><div><b>Dashboard sign-in</b><span id="accessState"></span></div><button data-edit="access" aria-label="Edit dashboard sign-in">Edit</button></article>
+<article><b>Client connections</b><span>HTTPS and client credentials are always required.</span></article>
+</div>
+<p id="settingsStatus" role="status"></p>
+<dialog id="drawer" aria-labelledby="drawerTitle">
+<div class="row"><h2 id="drawerTitle"></h2><button id="closeDrawer" aria-label="Close editor">×</button></div>
+<div class="drawerBody">
+<form id="limits" hidden><label>Maximum active jobs<select id="parallel"></select></label><p>Jobs share GPU, CPU and storage bandwidth. Lowering the limit lets active jobs finish.</p></form>
+<form id="schedule" hidden><label>Start<select id="from"></select></label><label>End<select id="until"></select></label><p>Times use the worker’s clock. Equal hours allow conversions all day. Scans can run at any hour.</p></form>
+<form id="access" hidden><label>Dashboard sign-in<select id="authMode"><option value="required">Required</option><option value="open">Disabled</option></select></label>
+<p id="accessHelp">Use the admin account to sign in.</p>
+<p>Client registration still requires administrator approval.</p></form>
+<form id="changePassword" hidden><input hidden autocomplete="username" value="admin">
 <label>Current password<input required id="current" type="password" autocomplete="current-password"></label>
 <label>New password<input required id="newPassword" minlength="12" maxlength="256" type="password" autocomplete="new-password" placeholder="At least 12 characters"></label>
 <label>Confirm new password<input required id="repeatPassword" type="password" autocomplete="new-password"></label>
-<button class="primary">Change password</button><p id="passwordMessage" role="status"></p></form>
+<p>Changing the password signs out all dashboard sessions. Client connections stay paired.</p></form>
+<p class="danger" id="drawerError" role="alert"></p></div>
+<footer class="row"><button id="cancelDrawer">Cancel</button><button class="primary" id="saveDrawer" type="submit">Save</button></footer>
+</dialog>
 </section>
 </main></body></html>

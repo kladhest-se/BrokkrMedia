@@ -145,12 +145,21 @@ func (w *Worker) runBenchmark(ctx context.Context, base, path string, youtube bo
 		d.Unlock()
 		start := time.Now()
 		name, msg := downloadSample(ctx, dir, tool)
+		source := "YouTube clip"
+		if msg == clipFailure && ctx.Err() == nil {
+			d.Lock()
+			d.Bench.Results = append(d.Bench.Results, msg)
+			d.Bench.Stage = "Retrying 4K video with the native yt-dlp downloader"
+			d.Unlock()
+			name, msg = fetchVideo(ctx, dir, tool, true)
+			source = "YouTube 4K video only · first 30 seconds"
+		}
 		if name == "" {
 			unavailable(msg)
 			return
 		}
 		d.Lock()
-		d.Bench.Results = append(d.Bench.Results, fmt.Sprintf("YouTube clip downloaded with yt-dlp · %.1f s", time.Since(start).Seconds()))
+		d.Bench.Results = append(d.Bench.Results, fmt.Sprintf("%s · downloaded with yt-dlp in %.1f s", source, time.Since(start).Seconds()))
 		d.Unlock()
 		base, path = dir, name
 	}

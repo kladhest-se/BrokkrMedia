@@ -388,8 +388,8 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		}
 	} else if input.Op == "disableLogin" || input.Op == "enableLogin" {
 
-		if d.db == nil || !d.accepts(input.Password) {
-			http.Error(out, "Check the administrator password.", 403)
+		if d.db == nil {
+			http.Error(out, "Dashboard storage unavailable.", 500)
 			return
 		}
 		previous := d.OpenAccess

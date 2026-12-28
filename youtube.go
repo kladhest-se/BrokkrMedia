@@ -15,11 +15,24 @@ import (
 // Only the official Blender Foundation sample is accepted. No user URLs,
 // cookies, config files or external plugins are needed.
 func downloadSample(ctx context.Context, dir, tool string) (string, string) {
+	return fetchVideo(ctx, dir, tool, false)
+}
+
+const clipFailure = "FFmpeg could not fetch the YouTube clip."
+
+func fetchVideo(ctx context.Context, dir, tool string, native bool) (string, string) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, tool, "--js-runtimes", "deno:"+filepath.Join(filepath.Dir(tool), "deno"), "--ignore-config", "--no-plugin-dirs", "--no-cache-dir", "--no-playlist", "--no-progress", "--retries", "1", "--socket-timeout", "15",
-		"--download-sections", "*00:00:30-00:01:00", "--merge-output-format", "mkv", "-o", "sample.%(ext)s",
-		"-f", "bv[height=2160][dynamic_range=SDR][vcodec^=av01]+ba/bv[height=2160][dynamic_range=SDR][vcodec^=vp9]+ba")
+	cmd := exec.CommandContext(ctx, tool, "--js-runtimes", "deno:"+filepath.Join(filepath.Dir(tool), "deno"), "--ignore-config", "--no-plugin-dirs", "--no-cache-dir", "--no-playlist", "--no-progress", "--retries", "1", "--socket-timeout", "15")
+	prefix := "sample"
+	if native {
+		prefix = "video"
+		cmd.Args = append(cmd.Args, "--downloader", "native", "--fixup", "never", "--max-filesize", "1G", "-f", "bv[protocol=https][height=2160][dynamic_range=SDR][vcodec^=av01]/bv[protocol=https][height=2160][dynamic_range=SDR][vcodec^=vp9]")
+	} else {
+		cmd.Args = append(cmd.Args, "--download-sections", "*00:00:30-00:01:00", "--merge-output-format", "mkv",
+			"-f", "bv[height=2160][dynamic_range=SDR][vcodec^=av01]+ba/bv[height=2160][dynamic_range=SDR][vcodec^=vp9]+ba")
+	}
+	cmd.Args = append(cmd.Args, "-o", prefix+".%(ext)s")
 	if tools := os.Getenv("BROKKR_TOOLS"); tools != "" {
 		cmd.Args = append(cmd.Args, "--ffmpeg-location", tools)
 	}
@@ -35,10 +48,13 @@ func downloadSample(ctx context.Context, dir, tool string) (string, string) {
 		}
 		return "", downloadError(err)
 	}
-	for _, name := range []string{"sample.mkv", "sample.webm", "sample.mp4"} {
+	for _, name := range []string{prefix + ".mkv", prefix + ".webm", prefix + ".mp4"} {
 		if st, e := os.Lstat(filepath.Join(dir, name)); e == nil && st.Mode().IsRegular() && st.Size() > 0 {
 			return name, ""
 		}
+	}
+	if native {
+		return "", "No usable 4K video within the 1 GiB download limit."
 	}
 	return "", "No usable sample downloaded. Try a mapped file."
 }
@@ -64,7 +80,7 @@ func downloadError(err error) string {
 	case strings.Contains(msg, "permission denied"):
 		return "yt-dlp reported a permission error. Check temporary storage and tool access."
 	case strings.Contains(msg, "ffmpeg"):
-		return "yt-dlp reported an FFmpeg failure while fetching the clip. Run brokkrmediactl check."
+		return clipFailure
 	}
 	return fmt.Sprintf("YouTube download failed (yt-dlp exit %d). Try a mapped file.", exit.ExitCode())
 }
