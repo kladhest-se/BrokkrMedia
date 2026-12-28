@@ -93,7 +93,14 @@
 <p>Applies to existing and new client output folders and future shared MP4s. The finished parent allows traversal without group write access. Group members can access each other’s outputs with 770 and 660.</p>
 <p>Disabling stops future changes. Existing permissions stay in place.</p>
 </form>
-<form id="storageForm" hidden><label>Data directory<input id="dataDirectory" required pattern="/.+" placeholder="/opt/brokkrmedia/data"></label><p>Choose an existing directory writable by BrokkrMedia. All clients share the incoming folder. Each client has its own finished folder.</p><p>Save while the queue is empty. Existing files stay in the previous directory.</p></form>
+<form id="storageForm" hidden><label for="dataDirectory">Data directory</label><div class="pathField"><input id="dataDirectory" required pattern="/.+" placeholder="/opt/brokkrmedia/data"><button type="button" id="browseButton" aria-controls="folderPicker" aria-expanded="false">Browse</button></div>
+<section id="folderPicker" hidden aria-label="Server folders">
+<div class="folderActions"><button type="button" id="locations">Locations</button><button type="button" id="folderUp">Up</button><button type="button" id="closePicker">Close</button></div>
+<strong id="folderPath"></strong>
+<div id="folderStatus" role="status"></div>
+<div id="folderList"></div>
+<button type="button" id="selectFolder">Use this folder</button>
+</section><p>Choose an existing directory writable by BrokkrMedia. All clients share the incoming folder. Each client has its own finished folder.</p><p>Save while the queue is empty. Existing files stay in the previous directory.</p></form>
 <form id="ytTiming" hidden><label>Wait between YouTube downloads (seconds)<input id="ytDelay" type="number" min="0" max="3600" required></label><p>Choose 0–3600 seconds. Set 0 to disable the delay. This only applies to repeated YouTube benchmarks.</p></form>
 <form id="limits" hidden><label>Maximum active jobs<select id="parallel"></select></label><p>Jobs share GPU, CPU and storage bandwidth. Lowering the limit lets active jobs finish.</p></form>
 <form id="schedule" hidden><label>Start<select id="from"></select></label><label>End<select id="until"></select></label><p>Times use the worker’s clock. Equal hours allow conversions all day. Scans can run at any hour.</p></form>

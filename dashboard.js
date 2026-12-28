@@ -336,7 +336,54 @@ function saving(value){
 }
 $('closeDrawer').onclick=$('cancelDrawer').onclick=()=>drawer.close()
 drawer.oncancel=e=>{if($('saveDrawer').disabled)e.preventDefault()}
-drawer.onclose=()=>$('changePassword').reset()
+drawer.onclose=()=>{closePicker();$('changePassword').reset()}
+let folderRequest
+function closePicker(){
+ folderRequest?.abort()
+ $('folderPicker').hidden=true
+ $('browseButton').setAttribute('aria-expanded','false')
+}
+async function browseStorage(path=''){
+ folderRequest?.abort()
+ const controller=folderRequest=new AbortController()
+ const list=$('folderList'),status=$('folderStatus'),select=$('selectFolder')
+ $('folderPicker').hidden=false
+ $('browseButton').setAttribute('aria-expanded','true')
+ $('folderPath').textContent=path||'Server locations'
+ $('folderUp').disabled=select.disabled=true
+ select.hidden=!path
+ list.replaceChildren()
+ status.textContent='Loading folders…'
+ const timer=setTimeout(()=>controller.abort('timeout'),12000)
+ try{
+  const r=await fetch('/admin',{method:'POST',headers:{'Content-Type':'application/json','X-Brokkr':'1'},body:JSON.stringify({Op:'browseStorage',Path:path}),signal:controller.signal})
+  if(!r.ok)throw Error(await r.text())
+  const page=await r.json()
+  if(controller.signal.aborted)return
+  $('folderUp').disabled=!path
+  $('folderUp').onclick=()=>browseStorage(page.Parent)
+  select.disabled=!path
+  select.onclick=()=>{
+   $('dataDirectory').value=page.Path
+   closePicker()
+   $('dataDirectory').focus()
+  }
+  status.textContent=page.Folders.length?'':path?'No subfolders':'No accessible locations. Enter a path manually.'
+  for(const folder of page.Folders){
+   const button=element('button',path?folder.slice(path.length+1):folder)
+   button.type='button'
+   button.onclick=()=>browseStorage(folder)
+   list.append(button)
+  }
+  list.scrollTop=0
+ }catch(err){
+  if(controller.signal.reason==='timeout')status.textContent='Folder timed out. Check the mount and retry.'
+  else if(!controller.signal.aborted)status.textContent=err.message
+ }finally{clearTimeout(timer)}
+}
+$('browseButton').onclick=()=> $('folderPicker').hidden?browseStorage():closePicker()
+$('locations').onclick=()=>browseStorage()
+$('closePicker').onclick=()=>{closePicker();$('browseButton').focus()}
 function saveSetting(op,data){
  if($('saveDrawer').disabled)return
  $('drawerError').textContent=''

@@ -364,6 +364,14 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		http.Error(out, "Sign in", 401)
 		return
 	}
+	if input.Op == "browseStorage" {
+		base := w.BaseDir
+		// Slow network mounts must not block worker progress or dashboard polling.
+		d.Unlock()
+		defer d.Lock()
+		browseStorage(out, base, input.Path)
+		return
+	}
 	if input.Op == "logout" {
 		delete(d.sessions, key)
 		set("", -1)

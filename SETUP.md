@@ -98,3 +98,9 @@ ReadWritePaths=/mnt/media_brokkrmedia/worker
 
 6. In Settings → General set Data directory to `/mnt/media_brokkrmedia/worker`. Enable File permissions, group `download`, folder `770`, file `660`. This applies to managed client output directories and new shared files. The finished parent gets 750. It leaves original media, existing MP4s, queue records and scratch files alone. Disabling does not undo existing modes. The worker must own the output directories. If the NAS blocks chmod or chgrp, check export identity, ACLs and group membership. A blank group skips chgrp.
 7. In both clients set Shared base directory to `/volume1/media_brokkrmedia/worker` and use Test and save. Each client adds its own finished suffix. This tests access in both directions. Original library mounts are still required.
+
+### Browse server storage
+
+In Settings → General → Data directory, click Browse. Locations includes the current directory, the default data directory, available /shared, /mnt, /media and /srv folders, and Linux NFS and SMB mounts visible to the service. Add other locations with a colon-separated BROKKR_BROWSE_ROOTS environment variable. In open dashboard mode anyone with dashboard access can see folder names in these locations.
+
+Open a folder, choose Use this folder, then Save while idle. Browsing does not change storage. Save checks write access. You can still type a path if a parent directory permits traversal but cannot be listed. The picker does not mount shares or grant systemd write permissions.
