@@ -74,3 +74,16 @@ func TestBenchmarkCancellation(t *testing.T) {
 		t.Fatal(w.ui.Bench)
 	}
 }
+
+func TestOfflineBenchmarkFallback(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("BROKKR_TOOLS", dir)
+	// Simulate an unavailable sample directory without network access.
+	w := new(Worker)
+	w.WorkDir = filepath.Join(dir, "missing")
+	w.Encoder = "cpu"
+	w.runBenchmark(context.Background(), "", "", true)
+	if w.ui.Bench.Stage != "No successful measurements" || len(w.ui.Bench.Results) != 2 || !strings.Contains(w.ui.Bench.Results[1], "Generated 2160p") {
+		t.Fatal(w.ui.Bench)
+	}
+}

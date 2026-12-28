@@ -5,7 +5,7 @@ import (
 	"crypto/sha256"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
+
 	"strings"
 	"testing"
 	"time"
@@ -17,7 +17,10 @@ func TestDashboard(t *testing.T) {
 	d.sessions = make(map[string]time.Time)
 	sum := sha256.Sum256([]byte("private"))
 	d.password = sum[:]
-	d.path = filepath.Join(t.TempDir(), "state")
+	if err := d.openState(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	defer d.db.Close()
 	post := func(op, origin string, c *http.Cookie, code int) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", "https://host/admin", strings.NewReader(op))
 		r.Header.Set("Content-Type", "application/json")
@@ -35,8 +38,9 @@ func TestDashboard(t *testing.T) {
 	}
 	origin := "https://host"
 	post(`{"Op":"status"}`, origin, nil, 401)
-	post(`{"Op":"login","Password":"other"}`, origin, nil, 401)
-	c := post(`{"Op":"login","Password":"private"}`, origin, nil, 200).Result().Cookies()[0]
+	post(`{"Op":"login","Username":"admin","Password":"other"}`, origin, nil, 401)
+	post(`{"Op":"login","Password":"private"}`, origin, nil, 401)
+	c := post(`{"Op":"login","Username":"admin","Password":"private"}`, origin, nil, 200).Result().Cookies()[0]
 	if !c.Secure || !c.HttpOnly || c.SameSite != http.SameSiteStrictMode {
 		t.Fatal("session cookie")
 	}
@@ -61,6 +65,21 @@ func TestDashboard(t *testing.T) {
 		t.Fatal("cancel")
 	}
 	d.finish(j, true)
+	post(`{"Op":"parallel","Parallel":9}`, origin, c, 400)
+	post(`{"Op":"parallel","Parallel":2}`, origin, c, 200)
+	post(`{"Op":"disableLogin","Password":"wrong"}`, origin, c, 403)
+	post(`{"Op":"disableLogin","Password":"private"}`, origin, c, 200)
+	post(`{"Op":"status"}`, origin, nil, 200)
+	post(`{"Op":"register"}`, origin, nil, 403)
+	post(`{"Op":"pause"}`, "https://other", nil, 403)
+	out := httptest.NewRecorder()
+	w.ServeHTTP(out, httptest.NewRequest("POST", "https://host/v1/job", nil))
+	if out.Code != 401 {
+		t.Fatal("client authentication disabled")
+	}
+	post(`{"Op":"enableLogin","Password":"private"}`, origin, nil, 204)
+	post(`{"Op":"status"}`, origin, c, 401)
+	c = post(`{"Op":"login","Username":"admin","Password":"private"}`, origin, nil, 200).Result().Cookies()[0]
 	post(`{"Op":"logout"}`, origin, c, 204)
 	post(`{"Op":"status"}`, origin, c, 401)
 }

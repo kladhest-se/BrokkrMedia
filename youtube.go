@@ -1,12 +1,13 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -29,11 +30,10 @@ func downloadSample(ctx context.Context, dir, tool string) (string, string) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	if _, err := cmd.Output(); err != nil {
-		var exit *exec.ExitError
-		if errors.As(err, &exit) && bytes.Contains(bytes.ToLower(exit.Stderr), []byte("sign in to confirm")) {
-			return "", "YouTube declined the anonymous request. No credentials were sent. Choose a mapped file or generated video. Encoder performance was not tested."
+		if ctx.Err() != nil {
+			return "", "YouTube download timed out or was stopped."
 		}
-		return "", "YouTube download failed. Check connectivity, available 4K formats and Deno. Try a mapped file instead."
+		return "", downloadError(err)
 	}
 	for _, name := range []string{"sample.mkv", "sample.webm", "sample.mp4"} {
 		if st, e := os.Lstat(filepath.Join(dir, name)); e == nil && st.Mode().IsRegular() && st.Size() > 0 {
@@ -41,4 +41,30 @@ func downloadSample(ctx context.Context, dir, tool string) (string, string) {
 		}
 	}
 	return "", "No usable sample downloaded. Try a mapped file."
+}
+
+// Classify failures without exposing signed media URLs or host paths.
+func downloadError(err error) string {
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		return "Cannot start yt-dlp. Check execution permissions on the temporary directory."
+	}
+	msg := strings.ToLower(string(exit.Stderr))
+	switch {
+	case strings.Contains(msg, "sign in to confirm"):
+		return "YouTube declined the anonymous request."
+	case strings.Contains(msg, "403 forbidden"):
+		return "YouTube refused the media download (HTTP 403)."
+	case strings.Contains(msg, "429"):
+		return "YouTube rate limited this request. Try later."
+	case strings.Contains(msg, "no supported javascript runtime"):
+		return "yt-dlp failed and found no JavaScript runtime. Check Deno on the worker PATH."
+	case strings.Contains(msg, "requested format is not available"):
+		return "YouTube did not offer a matching 4K SDR AV1 or VP9 stream."
+	case strings.Contains(msg, "permission denied"):
+		return "yt-dlp reported a permission error. Check temporary storage and tool access."
+	case strings.Contains(msg, "ffmpeg"):
+		return "yt-dlp reported an FFmpeg failure while fetching the clip. Run brokkrmediactl check."
+	}
+	return fmt.Sprintf("YouTube download failed (yt-dlp exit %d). Try a mapped file.", exit.ExitCode())
 }

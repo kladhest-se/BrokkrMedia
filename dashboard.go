@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"database/sql"
 	_ "embed"
 	"encoding/base64"
 	"encoding/hex"
@@ -33,9 +34,12 @@ type entry struct {
 	Seen, Started, Finished, Size, Output int64
 }
 type ledger struct {
+	OpenAccess     bool
 	Paused         bool
 	From, Until    int
-	Active         *entry
+	Active         *entry `json:",omitempty"` // Legacy JSON import
+	Running        map[string]*entry
+	Parallel       int
 	Queue, History []entry
 }
 type dashboard struct {
@@ -43,8 +47,10 @@ type dashboard struct {
 	ledger
 	password    []byte
 	sessions    map[string]time.Time
-	stop        context.CancelFunc
-	path        string
+	stops       map[string]context.CancelFunc
+	db          *sql.DB
+	stats       totals
+	pending     []entry
 	lastError   string
 	encoderInfo string
 	Bench       benchmark
@@ -53,22 +59,22 @@ type dashboard struct {
 
 func (w *Worker) loadDashboard() {
 	d := &w.ui
+	d.Parallel = 1
 	d.From, d.Until = w.From, w.Until
 	d.sessions = make(map[string]time.Time)
 	d.password, _ = os.ReadFile("admin.digest")
 	if dir := os.Getenv("BROKKR_STATE"); dir != "" {
-		d.path = filepath.Join(dir, "dashboard.json")
-		b, e := os.ReadFile(d.path)
-		if e == nil {
-			check(json.Unmarshal(b, &d.ledger))
-		} else if !os.IsNotExist(e) {
-			check(e)
-		}
+		check(d.openState(dir))
 		if d.Active != nil {
 			d.Active.State = "Interrupted"
 			d.record(*d.Active)
 			d.Active = nil
 		}
+		for _, job := range d.Running {
+			job.State = "Interrupted"
+			d.record(*job)
+		}
+		clear(d.Running)
 		d.persist()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
@@ -76,15 +82,7 @@ func (w *Worker) loadDashboard() {
 	d.encoderInfo = w.capabilities(ctx, "")
 }
 func (d *dashboard) persist() {
-	if d.path == "" {
-		return
-	}
-	b, _ := json.Marshal(d.ledger)
-	tmp := d.path + ".tmp"
-	e := os.WriteFile(tmp, b, 0600)
-	if e == nil {
-		e = os.Rename(tmp, d.path)
-	}
+	e := d.saveState()
 	d.lastError = ""
 	if e != nil {
 		d.lastError = "Unable to save dashboard state. Check storage permissions."
@@ -92,6 +90,17 @@ func (d *dashboard) persist() {
 }
 func (d *dashboard) record(j entry) {
 	j.Finished = time.Now().Unix()
+	if d.db != nil {
+		d.pending = append(d.pending, j)
+	}
+	d.stats.Jobs++
+	switch j.State {
+	case "Sent":
+		d.stats.Sent++
+		d.stats.Output += j.Output
+	case "Failed":
+		d.stats.Failed++
+	}
 	d.History = append([]entry{j}, d.History...)
 	if len(d.History) > 100 {
 		d.History = d.History[:100]
@@ -123,7 +132,7 @@ func (d *dashboard) begin(app string, q request, stop context.CancelFunc, allowe
 	now := time.Now().Unix()
 	raw, _ := json.Marshal([]any{app, q})
 	key := fmt.Sprintf("%x", sha256.Sum256(raw))
-	if d.Active != nil && d.Active.ID == key {
+	if d.Running[key] != nil {
 		return nil, result{State: "Waiting", Detail: "Already running"}
 	}
 	i := 0
@@ -152,7 +161,7 @@ func (d *dashboard) begin(app string, q request, stop context.CancelFunc, allowe
 		reason = "Outside schedule or Plex busy"
 	case d.Bench.Running:
 		reason = "Benchmark running"
-	case d.Active != nil:
+	case len(d.Running) >= max(1, d.Parallel):
 		reason = "Worker busy"
 	default:
 		for _, prior := range d.Queue[:i] {
@@ -171,8 +180,14 @@ func (d *dashboard) begin(app string, q request, stop context.CancelFunc, allowe
 	d.Queue = append(d.Queue[:i], d.Queue[i+1:]...)
 	j.Started = now
 	j.State = "Checking"
-	d.Active = &j
-	d.stop = stop
+	if d.Running == nil {
+		d.Running = make(map[string]*entry)
+	}
+	if d.stops == nil {
+		d.stops = make(map[string]context.CancelFunc)
+	}
+	d.Running[key] = &j
+	d.stops[key] = stop
 	d.persist()
 	return &j, result{}
 }
@@ -203,8 +218,8 @@ func (d *dashboard) finish(j *entry, interrupted bool) {
 		j.State = "Sent"
 	}
 	d.record(*j)
-	d.Active = nil
-	d.stop = nil
+	delete(d.Running, j.ID)
+	delete(d.stops, j.ID)
 	d.persist()
 }
 
@@ -220,9 +235,9 @@ func (d *dashboard) action(op, id string, from, until int) error {
 		}
 		d.From, d.Until = from, until
 	case "cancel", "first":
-		if op == "cancel" && d.Active != nil && d.Active.ID == id && d.stop != nil && (d.Active.State == "Checking" || d.Active.State == "Encoding") {
-			d.Active.State = "Cancelling"
-			d.stop()
+		if j := d.Running[id]; op == "cancel" && j != nil && d.stops[id] != nil && (j.State == "Checking" || j.State == "Encoding") {
+			j.State = "Cancelling"
+			d.stops[id]()
 			return nil
 		}
 		for i, j := range d.Queue {
@@ -277,9 +292,9 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Op, ID, Password, Digest, Root, Path string
-		YouTube                              bool
-		From, Until                          int
+		Op, ID, Username, Password, Digest, Root, Path string
+		YouTube                                        bool
+		From, Until, Offset, Parallel                  int
 	}
 	if json.NewDecoder(http.MaxBytesReader(out, r.Body, 2048)).Decode(&input) != nil {
 		http.Error(out, "Invalid request", 400)
@@ -301,9 +316,9 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 	set := func(value string, age int) {
 		http.SetCookie(out, &http.Cookie{Name: cookieName, Value: value, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: age})
 	}
-	if input.Op == "login" {
+	if input.Op == "login" && !d.OpenAccess {
 		sum := sha256.Sum256([]byte(input.Password))
-		if len(d.password) != 32 || subtle.ConstantTimeCompare(sum[:], d.password) != 1 {
+		if input.Username != "admin" || len(d.password) != 32 || subtle.ConstantTimeCompare(sum[:], d.password) != 1 {
 			http.Error(out, "Sign-in failed", 401)
 			return
 		}
@@ -316,7 +331,7 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		d.sessions[key] = now.Add(8 * time.Hour)
 		set(key, 28800)
 	}
-	if _, ok := d.sessions[key]; !ok {
+	if _, ok := d.sessions[key]; !ok && !d.OpenAccess {
 		http.Error(out, "Sign in", 401)
 		return
 	}
@@ -328,6 +343,13 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 	}
 	d.prune()
 	if input.Op == "register" {
+		if d.OpenAccess {
+			sum := sha256.Sum256([]byte(input.Password))
+			if subtle.ConstantTimeCompare(sum[:], d.password) != 1 {
+				http.Error(out, "Confirm the administrator password to register a client.", 403)
+				return
+			}
+		}
 		id := input.ID
 		hash, e := hex.DecodeString(input.Digest)
 		if !validClient(id) || len(w.Roots[id]) == 0 || e != nil || len(hash) != 32 {
@@ -344,8 +366,39 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(out).Encode(map[string]string{"Certificate": base64.RawURLEncoding.EncodeToString(cert)})
 		return
 	}
-	if input.Op == "benchmark" {
-		if d.Active != nil || len(d.Queue) > 0 || d.Bench.Running || d.Paused {
+	if input.Op == "disableLogin" || input.Op == "enableLogin" {
+		sum := sha256.Sum256([]byte(input.Password))
+		if d.db == nil || len(d.password) != 32 || subtle.ConstantTimeCompare(sum[:], d.password) != 1 {
+			http.Error(out, "Check the administrator password.", 403)
+			return
+		}
+		previous := d.OpenAccess
+		d.OpenAccess = input.Op == "disableLogin"
+		if err := d.saveState(); err != nil {
+			d.OpenAccess = previous
+			http.Error(out, "Could not save dashboard access.", 500)
+			return
+		}
+		clear(d.sessions)
+		set("", -1)
+		if !d.OpenAccess {
+			out.WriteHeader(204)
+			return
+		}
+	} else if input.Op == "parallel" {
+		if input.Parallel < 1 || input.Parallel > 8 {
+			http.Error(out, "Choose 1 to 8 jobs.", 400)
+			return
+		}
+		previous := d.Parallel
+		d.Parallel = input.Parallel
+		if err := d.saveState(); err != nil {
+			d.Parallel = previous
+			http.Error(out, "Could not save job limit.", 500)
+			return
+		}
+	} else if input.Op == "benchmark" {
+		if len(d.Running) > 0 || len(d.Queue) > 0 || d.Bench.Running || d.Paused {
 			http.Error(out, "Wait for an idle, unpaused queue.", 409)
 			return
 		}
@@ -385,7 +438,16 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		clients[id] = map[string]any{"Paired": paired, "Folders": len(roots), "Roots": roots, "Finished": w.Finished[id]}
 	}
 	h.Set("Content-Type", "application/json")
-	json.NewEncoder(out).Encode(map[string]any{"Benchmark": d.Bench, "Jobs": d.ledger, "Clients": clients, "Work": w.WorkDir, "Device": w.Device, "Mode": w.Encoder, "Encoders": d.encoderInfo, "Plex": w.PlexTokenFile != "", "Time": now.Format("15:04 MST"), "Warning": d.lastError})
+	view := d.ledger
+	if input.Offset > 0 && d.db != nil {
+		var err error
+		view.History, err = d.historyPage(input.Offset)
+		if err != nil {
+			http.Error(out, "Cannot load history", 500)
+			return
+		}
+	}
+	json.NewEncoder(out).Encode(map[string]any{"Stats": d.stats, "Benchmark": d.Bench, "Jobs": view, "Clients": clients, "Work": w.WorkDir, "Device": w.Device, "Mode": w.Encoder, "Encoders": d.encoderInfo, "Plex": w.PlexTokenFile != "", "Time": now.Format("15:04 MST"), "Warning": d.lastError})
 }
 
 func webKey(id string) string { return filepath.Join(os.Getenv("BROKKR_STATE"), "web-"+id+".hash") }

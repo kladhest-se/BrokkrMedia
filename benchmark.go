@@ -33,11 +33,20 @@ func advice(speed float64, realFile bool) string {
 // The dashboard mutex protects both the benchmark reservation and its report.
 func (w *Worker) runBenchmark(ctx context.Context, base, path string, youtube bool) {
 	d := &w.ui
+	successes, expected := 0, 1
+	fallback := false
 	defer func() {
 		d.Lock()
-		if ctx.Err() != nil {
+		switch {
+		case ctx.Err() != nil:
 			d.Bench.Stage = "Stopped"
-		} else {
+		case successes == 0:
+			d.Bench.Stage = "No successful measurements"
+		case fallback:
+			d.Bench.Stage = "YouTube unavailable · generated 4K test finished"
+		case successes < expected:
+			d.Bench.Stage = "Some tests failed"
+		default:
 			d.Bench.Stage = "Complete"
 		}
 		d.Bench.Running = false
@@ -71,16 +80,33 @@ func (w *Worker) runBenchmark(ctx context.Context, base, path string, youtube bo
 			d.Bench.Results = append(d.Bench.Results, title+" · "+msg)
 			d.Unlock()
 			if ok {
+				successes++
 				return
 			}
+		}
+	}
+	generated := func(width, height int, codec string) {
+		x := info{Streams: []stream{{Type: "video", Codec: "rawvideo", Pix: "yuv420p", Width: width, Height: height}}}
+		x.Format.Duration = "30"
+		_, args := plan(x, "")
+		run(fmt.Sprintf("Generated %dp %s · 30 fps", height, codec), nil, args, 30)
+	}
+	unavailable := func(msg string) {
+		if ctx.Err() != nil {
+			return
+		}
+		d.Lock()
+		d.Bench.Results = append(d.Bench.Results, msg)
+		d.Unlock()
+		if youtube {
+			fallback = true
+			generated(3840, 2160, "HEVC")
 		}
 	}
 	if youtube {
 		dir, err := os.MkdirTemp(w.WorkDir, "youtube-benchmark-*")
 		if err != nil {
-			d.Lock()
-			d.Bench.Results = []string{"Cannot create sample directory."}
-			d.Unlock()
+			unavailable("Cannot create sample directory.")
 			return
 		}
 		defer os.RemoveAll(dir)
@@ -89,9 +115,7 @@ func (w *Worker) runBenchmark(ctx context.Context, base, path string, youtube bo
 		d.Unlock()
 		tool, cleanup, err := testTool(ctx)
 		if err != nil {
-			d.Lock()
-			d.Bench.Results = []string{"Cannot fetch or verify the Linux x86-64 yt-dlp release. Check GitHub access and temporary storage."}
-			d.Unlock()
+			unavailable("Cannot fetch or verify the Linux x86-64 yt-dlp release. Check GitHub access and temporary storage.")
 			return
 		}
 		defer cleanup()
@@ -101,9 +125,7 @@ func (w *Worker) runBenchmark(ctx context.Context, base, path string, youtube bo
 		start := time.Now()
 		name, msg := downloadSample(ctx, dir, tool)
 		if name == "" {
-			d.Lock()
-			d.Bench.Results = []string{msg}
-			d.Unlock()
+			unavailable(msg)
 			return
 		}
 		d.Lock()
@@ -114,27 +136,20 @@ func (w *Worker) runBenchmark(ctx context.Context, base, path string, youtube bo
 	if path != "" {
 		f, args, label, seconds := sample(ctx, base, path)
 		if f == nil {
-			d.Lock()
-			d.Bench.Results = append(d.Bench.Results, label)
-			d.Unlock()
+			unavailable(label)
 			return
 		}
 		defer f.Close()
 		if youtube && seconds < 25 {
-			d.Lock()
-			d.Bench.Results = append(d.Bench.Results, "Downloaded clip too short for a reliable test.")
-			d.Unlock()
+			unavailable("Downloaded clip too short for a reliable test.")
 			return
 		}
 		run(label, f, args, seconds)
 		return
 	}
-	for _, size := range [][2]int{{1920, 1080}, {3840, 2160}} {
-		x := info{Streams: []stream{{Type: "video", Codec: "rawvideo", Pix: "yuv420p", Width: size[0], Height: size[1]}}}
-		x.Format.Duration = "30"
-		_, args := plan(x, "")
-		run(fmt.Sprintf("%dp %s", size[1], map[int]string{1080: "H.264", 2160: "HEVC"}[size[1]]), nil, args, 30)
-	}
+	expected = 2
+	generated(1920, 1080, "H.264")
+	generated(3840, 2160, "HEVC")
 }
 
 func sample(ctx context.Context, base, path string) (*os.File, []string, string, float64) {

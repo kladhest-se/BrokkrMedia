@@ -2,21 +2,28 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BrokkrMedia</title><link rel="stylesheet" href="/dashboard.css"><script defer src="/dashboard.js"></script></head>
 <body>
 <header><div class="brand"><svg width="38" height="42" viewBox="0 0 38 42" aria-hidden="true"><path d="M3 4h32l-7 9H10zM8 16h20l8 7-17 16L3 24h9l7 7 8-8-4-2H8z"/></svg>BrokkrMedia</div><span id="clock"></span><button hidden id="logout">Sign out</button></header>
-<form id="login"><small>ADMINISTRATOR</small><h1>Sign in</h1><label>Dashboard password<input required id="password" type="password" autocomplete="current-password"></label><button class="primary">Sign in</button><p id="error" role="alert"></p></form>
+<form id="login"><small>ADMINISTRATOR</small><h1>Sign in</h1><label>Username<input required id="username" autocomplete="username" value="admin"></label><label>Dashboard password<input required id="password" type="password" autocomplete="current-password"></label><button class="primary">Sign in</button><p id="error" role="alert"></p></form>
 <main hidden>
-<article hidden id="approval"><small>CLIENT REGISTRATION</small><h2 id="request"></h2><p>Approve only if you started this request and recognize the address. This replaces the client’s previous key and grants access to its configured media folders.</p><button class="primary" id="approve">Approve connection</button> <button id="deny">Decline</button></article>
+<article hidden id="approval"><small>CLIENT REGISTRATION</small><h2 id="request"></h2><p>Approve only if you started this request and recognize the address. This replaces the client’s previous key and grants access to its configured media folders.</p><label hidden id="approvalAuth">Admin password for client registration<input id="approvalPassword" type="password" autocomplete="current-password"></label><button class="primary" id="approve">Approve connection</button> <button id="deny">Decline</button></article>
 <nav><button data-page="overview" class="selected">Overview</button><button data-page="history">History</button><button data-page="clients">Clients</button><button data-page="settings">Worker</button></nav>
-<p id="notice" role="alert"></p>
+<p class="danger" id="openWarning" hidden>Dashboard sign-in is off. Anyone with network access can manage jobs.</p><p id="notice" role="alert"></p>
 <section id="overview">
 <div class="row"><h1>Conversion queue</h1><button id="pause"></button></div>
 <div class="stats"><article><small>WORKER</small><strong id="state"></strong></article><article><small>WAITING</small><strong id="count"></strong></article><article><small>PAIRED CLIENTS</small><strong id="paired"></strong></article></div>
-<h2>Current job</h2><div id="active"></div>
+<h2>Active jobs</h2><div id="active"></div>
 <h2>Waiting jobs</h2><div id="waiting"></div><p>Only jobs submitted to this worker appear here. Pausing lets the current job finish.</p>
 </section>
-<section hidden id="history"><h1>Recent activity</h1><p>Last 100 jobs. Sent means the worker transferred the file. Check the client for library updates.</p><div id="log"></div></section>
+<section hidden id="history"><h1>Job history</h1>
+<div class="stats"><article><small>JOBS RECORDED</small><strong id="total"></strong></article><article><small>SENT</small><strong id="sent"></strong><span id="bytes"></span></article><article><small>FAILED</small><strong id="failed"></strong></article></div>
+<p> Sent means the worker transferred the file. Check the client for library updates.</p><div class="row"><button id="newer">Newer</button><span id="range"></span><button id="older">Older</button></div><div id="log"></div></section>
 <section hidden id="clients"><h1>Clients</h1><p>Each client has separate credentials and access to its configured folders.</p><div id="apps"></div><p>Use <code>sudo brokkrmediactl pair CLIENT</code> or <code>sudo brokkrmediactl revoke CLIENT</code> on the host. Both restart the service.</p></section>
-<section hidden id="settings"><h1>Worker</h1><article id="system"></article><h2>Performance test</h2>
-<article><p>Test 1080p H.264 and 4K HEVC at 30 fps, or time the first 30 seconds of a video from a mapped folder. Only the YouTube test fetches a temporary copy of yt-dlp from GitHub. It downloads a 30-second 4K sample from the Blender Foundation and prefers AV1 over VP9. Download time is separate. Test output is temporary. Incoming jobs wait during the test.</p>
+<section hidden id="settings"><h1>Worker</h1><article id="system"></article><h2>Parallel jobs</h2>
+<form id="limits"><p>Start with one job. More jobs share GPU, CPU and storage bandwidth. Reducing the limit lets active jobs finish.</p>
+<div class="times"><label>Maximum active jobs<select id="parallel"></select></label><button class="primary">Save limit</button></div><p role="status" id="limitStatus"></p></form>
+<h2>Dashboard access</h2><form id="access"><p id="accessState"></p><p>Turning off sign-in gives everyone who can reach this dashboard access to jobs and settings. HTTPS and client credentials stay enabled. Changing access or registering a client still requires the admin password.</p>
+<label>Confirm admin password<input required id="confirmPassword" type="password" autocomplete="current-password"></label><button id="changeAuth"></button><p class="danger" id="accessError" role="alert"></p></form>
+<h2>Performance test</h2>
+<article><p>Test 1080p H.264 and 4K HEVC at 30 fps, or time the first 30 seconds of a video from a mapped folder. Only the YouTube test fetches a temporary copy of yt-dlp from GitHub. It downloads a 30-second 4K sample from the Blender Foundation and prefers AV1 over VP9. Download time is separate. If the clip is unavailable, the worker tests generated 4K video at 30 fps instead. Test output is temporary. Incoming jobs wait during the test.</p>
 <form id="bench"><label>Source<select id="source"><option value="">Generated video</option></select></label>
 <label hidden id="fileLabel">Relative video path<input id="sample" placeholder="Show/episode.mkv"></label>
 <button class="primary" id="startTest">Run benchmark</button> <button type="button" hidden id="stopTest">Stop</button></form>

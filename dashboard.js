@@ -1,5 +1,6 @@
 'use strict'
 const $=id=>document.getElementById(id)
+let offset=0,openAccess=false,limitEditing=false
 let timer,busy=false,editing=false,paused=false
 function element(tag,text){
  const e=document.createElement(tag)
@@ -43,12 +44,27 @@ function render(x){
  const q=x.Jobs,apps=Object.entries(x.Clients)
  paused=q.Paused
  $('notice').textContent=x.Warning
- $('state').textContent=paused?'Paused':q.Active?.State||'Idle'
+ const running=Object.values(q.Running||{})
+ $('state').textContent=paused?'Paused':running.length?running.length+' / '+q.Parallel+' running':'Idle'
+ if(!limitEditing)$('parallel').value=q.Parallel||1
+ openAccess=q.OpenAccess
+ $('approvalAuth').hidden=!openAccess
+ $('logout').hidden=openAccess
+ $('openWarning').hidden=!openAccess
+ $('accessState').textContent=openAccess?'Sign-in is off.':'Sign-in is required for admin.'
+ $('changeAuth').textContent=openAccess?'Enable sign-in':'Disable sign-in'
+ $('total').textContent=x.Stats.Jobs
+ $('sent').textContent=x.Stats.Sent
+ $('failed').textContent=x.Stats.Failed
+ $('bytes').textContent=(x.Stats.Output/1073741824).toFixed(2)+' GiB delivered'
+ $('newer').disabled=offset===0
+ $('older').disabled=offset+100>=x.Stats.Jobs
+ $('range').textContent=x.Stats.Jobs?(offset+1)+'–'+Math.min(offset+100,x.Stats.Jobs)+' of '+x.Stats.Jobs:'No records'
  $('pause').textContent=paused?'Resume queue':'Pause queue'
  $('count').textContent=q.Queue?.length||0
  $('clock').textContent=x.Time
  $('paired').textContent=apps.filter(([,a])=>a.Paired).length
- jobs('active',q.Active?[q.Active]:[],paused?'Queue paused':'No active job')
+ jobs('active',running,paused?'Queue paused':'No active job')
  jobs('waiting',q.Queue,'No jobs waiting')
  jobs('log',q.History,'No activity yet',true)
  $('apps').replaceChildren(...apps.map(([id,a])=>{
@@ -61,7 +77,7 @@ function render(x){
  const test=x.Benchmark
  $('state').textContent=test.Running?'Benchmarking':$('state').textContent
  $('stage').textContent=test.Stage||'Run when the queue is idle during conversion hours.'
- $('startTest').disabled=test.Running||paused||!!q.Active||!!q.Queue?.length
+ $('startTest').disabled=test.Running||paused||!!running.length||!!q.Queue?.length
  $('stopTest').hidden=!test.Running
  $('results').replaceChildren(...(test.Results||[]).map(msg=>element('p',msg)))
  const source=$('source')
@@ -83,7 +99,8 @@ function signedIn(ok){
  $('logout').hidden=!ok
  document.querySelector('main').hidden=!ok
  if(!ok){
-  editing=false
+  editing=false;limitEditing=false;offset=0
+  $('confirmPassword').value=''
   delete $('source').dataset.key; $('sample').value=''
   for(const id of ['active','waiting','apps','log','system','results','stage','source'])$(id).replaceChildren()
  }
@@ -92,13 +109,17 @@ async function send(Op,data={}){
  if(busy){if(Op!=='status')setTimeout(()=>send(Op,data),150);return}
  busy=true;clearTimeout(timer)
  try{
-  const r=await fetch('/admin',{method:'POST',headers:{'Content-Type':'application/json','X-Brokkr':'1'},body:JSON.stringify({Op,...data}),signal:AbortSignal.timeout(10000)})
+  const r=await fetch('/admin',{method:'POST',headers:{'Content-Type':'application/json','X-Brokkr':'1'},body:JSON.stringify({Op,Offset:offset,...data}),signal:AbortSignal.timeout(10000)})
   if(r.status===401||r.status===204){
    signedIn(false)
-   $('error').textContent=Op==='login'?'Invalid dashboard password.':''
+   $('error').textContent=Op==='login'?'Invalid username or password.':''
    return
   }
-  if(!r.ok)throw Error(await r.text())
+  if(!r.ok){
+   const message=await r.text()
+   if(Op==='disableLogin'||Op==='enableLogin'){$('accessError').textContent=message;return}
+   throw Error(message)
+  }
   const x=await r.json()
   if(Op==='register'){
    if(!window.opener||window.opener.closed)throw Error('Return to the app and reconnect.')
@@ -109,6 +130,7 @@ async function send(Op,data={}){
   }
   signedIn(true)
   if(Op==='schedule'){editing=false;$('saved').textContent=x.Warning?'Hours changed in memory only.':'Hours saved.'}
+  if(Op==='parallel'){limitEditing=false;$('limitStatus').textContent='Job limit saved.'}
   render(x)
  }catch(e){$($('login').hidden?'notice':'error').textContent=e.message||'Connection lost'}
  finally{busy=false;if($('login').hidden)timer=setTimeout(()=>send('status'),3000)}
@@ -121,8 +143,20 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('selected',x===b))
  document.querySelectorAll('section').forEach(x=>x.hidden=x.id!==b.dataset.page)
 })
-$('login').onsubmit=e=>{e.preventDefault();send('login',{Password:$('password').value});$('password').value=''}
+$('login').onsubmit=e=>{e.preventDefault();send('login',{Username:$('username').value,Password:$('password').value});$('password').value=''}
 $('schedule').onsubmit=e=>{e.preventDefault();send('schedule',{From:+$('from').value,Until:+$('until').value})}
+for(let i=1;i<=8;i++)$('parallel').add(new Option(i,i))
+$('parallel').onchange=()=>{limitEditing=true;$('limitStatus').textContent=''}
+$('limits').onsubmit=e=>{e.preventDefault();send('parallel',{Parallel:+$('parallel').value})}
+$('access').onsubmit=e=>{
+ e.preventDefault()
+ if(!openAccess&&!confirm('Allow anyone who can reach this dashboard to administer BrokkrMedia?'))return
+ $('accessError').textContent=''
+ send(openAccess?'enableLogin':'disableLogin',{Password:$('confirmPassword').value})
+ $('confirmPassword').value=''
+}
+$('older').onclick=()=>{if(!busy){offset+=100;send('status')}}
+$('newer').onclick=()=>{if(!busy){offset=Math.max(0,offset-100);send('status')}}
 $('logout').onclick=()=>send('logout')
 $('pause').onclick=()=>send(paused?'resume':'pause')
 let registration
@@ -132,7 +166,7 @@ if(location.hash==='#register'&&window.opener){
   registration={origin:e.origin,id:e.data.id,digest:e.data.digest}
   $('request').textContent='Connect '+registration.id+' from '+registration.origin+'?'
   $('approval').hidden=false
-  $('approve').onclick=()=>send('register',{ID:registration.id,Digest:registration.digest})
+  $('approve').onclick=()=>{send('register',{ID:registration.id,Digest:registration.digest,Password:$('approvalPassword').value});$('approvalPassword').value=''}
   $('deny').onclick=()=>{window.opener.postMessage({type:'brokkr-denied'},e.origin);window.close()}
  })
  window.opener.postMessage({type:'brokkr-ready'},'*')

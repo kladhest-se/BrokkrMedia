@@ -27,7 +27,7 @@ The installer keeps configuration and keys in `/var/lib/brokkrmedia` and links `
 
 ### 2. Configure and check the encoders
 
-Save the dashboard password and certificate fingerprint printed during installation.
+The username is `admin`. Save the dashboard password and certificate fingerprint printed during installation.
 
 ```sh
 sudoedit /var/lib/brokkrmedia/config.json
@@ -64,12 +64,18 @@ sudo /usr/local/sbin/brokkrmediactl check
 
 [Setup](SETUP.md) · [API](API.md) · [Changelog](CHANGELOG.md) · [GPLv3](licence.md)
 
+## Worker settings and history
+
+- **Parallel jobs** sets a limit of 1–8 active requests, including scans. Start with one. Clients must submit overlapping requests to use more slots. Lowering the limit lets current jobs finish.
+- **Dashboard access** requires sign-in by default. Confirm the admin password to change this. With sign-in off, anyone who can reach the dashboard can inspect paths and history, manage jobs and change worker limits. Restrict access to trusted devices. HTTPS, client credentials and password confirmation for new registrations remain active.
+- **History** shows recorded jobs, transfers, failures and delivered bytes. The first start imports saved activity and settings from `dashboard.json` into `/var/lib/brokkrmedia-ui/dashboard.sqlite` and leaves the JSON backup in place. History grows until removed. Stop the service before copying the database for backup.
+
 ## Performance test
 
 Open **Worker → Performance test** when the queue is idle during conversion hours. Incoming jobs wait. Stop cancels the test. Results stay in memory until the next test or restart.
 
 - **Generated video** tests 1080p H.264 and 4K HEVC at 30 fps with the worker's encoder settings.
 - **Mapped folder** tests up to 30 seconds from a relative path such as `Show/episode.mkv`. Choose an SDR source that needs video encoding.
-- **YouTube** fetches the latest Linux x86-64 yt-dlp from [official releases](https://github.com/yt-dlp/yt-dlp/releases) into a private temporary directory, verifies GitHub's SHA-256 digest and requests 30 seconds of [Big Buck Bunny](https://www.youtube.com/watch?v=aqz-KE-bpKQ) in 4K SDR. AV1 is preferred, with VP9 as fallback. No global installation or browser cookies. The tool, sample and output are removed after the run. The temporary directory must allow execution. If YouTube requires login or a JavaScript runtime, use a mapped file.
+- **YouTube** fetches the latest Linux x86-64 yt-dlp from [official releases](https://github.com/yt-dlp/yt-dlp/releases) into a private temporary directory, verifies GitHub's SHA-256 digest and requests 30 seconds of [Big Buck Bunny](https://www.youtube.com/watch?v=aqz-KE-bpKQ) in 4K SDR. AV1 is preferred, with VP9 as fallback. No global installation or browser cookies. The tool, sample and output are removed after the run. The temporary directory must allow execution. If the download fails, a generated 4K 30 fps test measures encoding only. Use a mapped file to include decoding.
 
 Download time is separate. A speed of 1× keeps pace with the sample. Below 1× can still work for overnight queues. Compare a typical file with generated video before upgrading. Decoding, storage and frame rate can affect the difference. Tests do not verify Plex Direct Play.
