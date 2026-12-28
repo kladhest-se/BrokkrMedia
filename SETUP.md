@@ -78,14 +78,7 @@ Example for a separate Linux worker and local DSM packages. Use a dedicated grou
 NAS_IP:/volume1/media_brokkrmedia /mnt/media_brokkrmedia nfs rw,_netdev,nosuid,nodev,noexec 0 0
 ```
 
-4. Use a dedicated new subdirectory called `worker` so the share root and DSM metadata stay untouched. On the NAS create it as the Linux worker UID and matching group GID, replacing the numbers below. Skip these commands if it exists. Confirm DSM ACLs allow the worker to create directories and set permissions. The parent share must allow traversal.
-
-```sh
-cd /volume1/media_brokkrmedia &&
-sudo mkdir worker &&
-sudo chown WORKER_UID:DOWNLOAD_GID worker &&
-sudo chmod 0750 worker
-```
+4. Use the dedicated share root directly. Each worker account needs permission to create its own directory there. Grant clients traversal of the share in DSM. Preserve existing ACLs.
 
 5. On the worker use `sudo systemctl edit brokkrmedia` and save this override. Restart with `sudo systemctl restart brokkrmedia` after the mount is present.
 
@@ -93,14 +86,20 @@ sudo chmod 0750 worker
 [Unit]
 RequiresMountsFor=/mnt/media_brokkrmedia
 [Service]
-ReadWritePaths=/mnt/media_brokkrmedia/worker
+ReadWritePaths=/mnt/media_brokkrmedia
 ```
 
-6. In Settings → General set Data directory to `/mnt/media_brokkrmedia/worker`. Enable File permissions, group `download`, folder `770`, file `660`. This applies to managed client output directories and new shared files. The finished parent gets 750. It leaves original media, existing MP4s, queue records and scratch files alone. Disabling does not undo existing modes. The worker must own the output directories. If the NAS blocks chmod or chgrp, check export identity, ACLs and group membership. A blank group skips chgrp.
-7. In both clients set Shared base directory to `/volume1/media_brokkrmedia/worker` and use Test and save. Each client adds its own finished suffix. This tests access in both directions. Original library mounts are still required.
+6. In Settings → General set Data directory to `/mnt/media_brokkrmedia`. For multiple workers choose **Separate folder per worker (UUID)**. Enable File permissions, group `download`, folder `770`, file `660`. This applies to managed client output directories and new shared files. The finished parent gets 750. It leaves original media, existing MP4s, queue records and scratch files alone. Disabling does not undo existing modes. The worker must own the output directories. If the NAS blocks chmod or chgrp, check export identity, ACLs and group membership. A blank group skips chgrp.
+7. In both clients set Shared base directory to `/volume1/media_brokkrmedia` for direct mode. In UUID mode append the UUID shown for that server, then use Test and save. Each client adds its own finished suffix. This tests access in both directions. Original library mounts are still required.
 
 ### Browse server storage
 
 In Settings → General → Data directory, click Browse. Locations includes the current directory, the default data directory, available /shared, /mnt, /media and /srv folders, and Linux NFS and SMB mounts visible to the service. Add other locations with a colon-separated BROKKR_BROWSE_ROOTS environment variable. In open dashboard mode anyone with dashboard access can see folder names in these locations.
 
 Open a folder, choose Use this folder, then Save while idle. Browsing does not change storage. Save checks write access. You can still type a path if a parent directory permits traversal but cannot be listed. The picker does not mount shares or grant systemd write permissions.
+
+### Multiple workers on one share
+
+In Settings → General → Data directory, choose the same dedicated share root on each worker and select **Separate folder per worker (UUID)**. Each worker creates its own incoming, queue, working and finished directories under its UUID. The service must have write access to the share root. Give each worker its own local state directory. Back up `/var/lib/brokkrmedia-ui/worker-uuid` and preserve it on upgrades. Never clone the state of a running worker to a second instance.
+
+Direct mode remains the default. Before switching, drain jobs and collect pending results. Existing files stay in place. Move any needed incoming files separately or use external Roots.shared mappings. In every client connection use the client-side path to that worker's UUID folder, e.g. `/volume1/media_brokkrmedia/12345678-1234-4123-8123-123456789abc`. Test and save each connection. UUIDs separate paths. They do not enforce permissions between users sharing the same group.

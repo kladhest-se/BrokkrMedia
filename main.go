@@ -39,6 +39,7 @@ type Config struct {
 }
 type Worker struct {
 	storageMu sync.RWMutex
+	workerID  string
 	profiles  map[string]clientProfile
 	Config
 	keys  map[string][32]byte
@@ -139,6 +140,7 @@ func main() {
 	}
 	var w Worker
 	check(json.Unmarshal(read("config.json"), &w.Config))
+	check(w.loadWorkerID())
 	check(w.Config.loadStorage())
 	if w.Listen == "" || w.From < 0 || w.Until < 0 || w.From > 23 || w.Until > 23 {
 		log.Fatal("Invalid listen address or schedule")

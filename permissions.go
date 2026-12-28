@@ -101,6 +101,22 @@ func (p permissions) folders(base string, ids []string) error {
 }
 
 func (w *Worker) applyFolders(p permissions, base string) error {
+	// The worker UUID directory is created private under the service umask.
+	// Allow group traversal without changing ownership of the NAS share root.
+	if p.Enabled && w.workerFolder(base) {
+		gid, mode, _, err := p.resolve()
+		if err != nil {
+			return err
+		}
+		dir, err := os.Open(base)
+		if err != nil {
+			return err
+		}
+		defer dir.Close()
+		if err := setMode(dir, gid, mode&0755); err != nil {
+			return err
+		}
+	}
 	ids := make([]string, 0, len(w.keys))
 	for id := range w.keys {
 		ids = append(ids, id)

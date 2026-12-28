@@ -317,6 +317,7 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
+		WorkerFolder                                                                                      bool
 		Permissions                                                                                       permissions
 		Expires                                                                                           *int64
 		Secret                                                                                            string
@@ -531,7 +532,7 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else if input.Op == "storage" {
-		if err := w.changeStorage(strings.TrimSpace(input.Path)); err != nil {
+		if err := w.configureStorage(strings.TrimSpace(input.Path), input.WorkerFolder); err != nil {
 			http.Error(out, err.Error(), 400)
 			return
 		}
@@ -648,7 +649,7 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 	selected := w.selected()
 	json.NewEncoder(out).Encode(map[string]any{
 		"Series": series, "Matches": count, "Stats": d.stats, "Benchmark": d.Bench,
-		"Jobs": view, "Clients": clients, "Mappings": w.Roots, "Certificate": base64.RawURLEncoding.EncodeToString(cert), "BaseDir": w.BaseDir, "Work": w.WorkDir, "Cards": w.cards,
+		"Jobs": view, "Clients": clients, "Mappings": w.Roots, "Certificate": base64.RawURLEncoding.EncodeToString(cert), "WorkerID": w.workerID, "WorkerFolder": w.workerFolder(w.BaseDir), "BaseDir": w.BaseDir, "Work": w.WorkDir, "Cards": w.cards,
 		"Selected": selected.Label, "Device": selected.Device, "Mode": selected.Mode,
 		"Encoders": d.encoderInfo, "Time": now.Format("15:04 MST"), "Warning": d.lastError,
 	})

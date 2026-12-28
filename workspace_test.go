@@ -81,3 +81,74 @@ func TestGeneralStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestWorkersSharingMount(t *testing.T) {
+	share, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var first string
+	for range 2 {
+		t.Setenv("BROKKR_STATE", t.TempDir())
+		w := Worker{Config: Config{BaseDir: share}, keys: map[string][32]byte{"studio": {}}, profiles: map[string]clientProfile{"studio": {Generic: true}}}
+		if err := w.loadWorkerID(); err != nil {
+			t.Fatal(err)
+		}
+		if w.workerID == first {
+			t.Fatal("duplicate ID")
+		}
+		w.ui.Permissions = permissions{true, "", "770", "660"}
+		if err := w.configureStorage(share, true); err != nil {
+			t.Fatal(err)
+		}
+		base := filepath.Join(share, w.workerID)
+		if w.BaseDir != base || w.ui.queueFile != filepath.Join(base, "queue", "waiting.json") || w.WorkDir != filepath.Join(base, "working") {
+			t.Fatal(w.BaseDir)
+		}
+		output := w.outputFolder("studio", w.profile("studio"))
+		if output != filepath.Join(base, "finished", "studio") {
+			t.Fatal(output)
+		}
+		if st, err := os.Stat(base); err != nil || st.Mode().Perm() != 0750 {
+			t.Fatal(st, err)
+		}
+		if err := os.WriteFile(filepath.Join(output, "same.mp4"), []byte(w.workerID), 0600); err != nil {
+			t.Fatal(err)
+		}
+		var restarted Worker
+		if err := restarted.loadWorkerID(); err != nil {
+			t.Fatal(err)
+		}
+		if err := restarted.loadStorage(); err != nil {
+			t.Fatal(err)
+		}
+		if restarted.workerID != w.workerID || restarted.BaseDir != base {
+			t.Fatal("restart changed worker")
+		}
+		if first == "" {
+			first = w.workerID
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(share, first, "finished", "studio", "same.mp4"))
+	if err != nil || string(data) != first {
+		t.Fatal("output collision")
+	}
+	if _, err := os.Stat(filepath.Join(share, "queue")); !os.IsNotExist(err) {
+		t.Fatal("shared queue")
+	}
+}
+
+func TestRejectWorkerSymlink(t *testing.T) {
+	t.Setenv("BROKKR_STATE", t.TempDir())
+	w := Worker{}
+	if err := w.loadWorkerID(); err != nil {
+		t.Fatal(err)
+	}
+	share := t.TempDir()
+	if err := os.Symlink(t.TempDir(), filepath.Join(share, w.workerID)); err != nil {
+		t.Fatal(err)
+	}
+	if w.configureStorage(share, true) == nil {
+		t.Fatal("accepted symlink")
+	}
+}

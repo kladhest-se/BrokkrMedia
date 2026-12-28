@@ -50,6 +50,8 @@ function render(x){
  settings=q
  const perms=q.Permissions
  $('permissionSummary').textContent=perms?.Enabled?[perms.Group||'Keep group','Folders '+perms.FolderMode,'Files '+perms.FileMode].join(' · '):'Disabled'
+ settings.workerID=x.WorkerID
+ settings.isolated=x.WorkerFolder
  settings.base=x.BaseDir||''
  $('storageSummary').textContent=settings.base||'Individual paths'
  settings.cards=x.Cards||[]
@@ -318,7 +320,9 @@ document.querySelectorAll('[data-edit]').forEach(button=>button.onclick=()=>{
  $('folderMode').value=perms.FolderMode||'770'
  $('fileMode').value=perms.FileMode||'660'
  $('setPermissions').onchange()
- $('dataDirectory').value=settings.base||'/opt/brokkrmedia/data'
+ $('workerFolder').value=settings.isolated?'uuid':'direct'
+ $('dataDirectory').value=settings.isolated?settings.base.slice(0,-settings.workerID.length-1):settings.base||'/opt/brokkrmedia/data'
+ previewWorker()
  $('ytDelay').value=settings.YouTubeDelay??120
  $('parallel').value=settings.Parallel||1
  $('from').value=settings.From
@@ -365,6 +369,7 @@ async function browseStorage(path=''){
   select.disabled=!path
   select.onclick=()=>{
    $('dataDirectory').value=page.Path
+   previewWorker()
    closePicker()
    $('dataDirectory').focus()
   }
@@ -397,7 +402,13 @@ $('permissionForm').onsubmit=e=>{
  e.preventDefault()
  saveSetting('permissions',{Permissions:{Enabled:$('setPermissions').value==='on',Group:$('mediaGroup').value.trim(),FolderMode:$('folderMode').value,FileMode:$('fileMode').value}})
 }
-$('storageForm').onsubmit=e=>{e.preventDefault();saveSetting('storage',{Path:$('dataDirectory').value.trim()})}
+function previewWorker(){
+ $('workerPreview').hidden=$('workerFolder').value!=='uuid'
+ $('workerPath').textContent=$('dataDirectory').value.trim().replace(/\/+$/,'')+'/'+settings.workerID
+}
+$('workerFolder').onchange=previewWorker
+$('dataDirectory').oninput=previewWorker
+$('storageForm').onsubmit=e=>{e.preventDefault();saveSetting('storage',{WorkerFolder:$('workerFolder').value==='uuid',Path:$('dataDirectory').value.trim()})}
 $('schedule').onsubmit=e=>{e.preventDefault();saveSetting('schedule',{From:+$('from').value,Until:+$('until').value})}
 $('deviceForm').onsubmit=e=>{e.preventDefault();saveSetting('accelerator',{ID:$('gpuChoice').value})}
 $('ytTiming').onsubmit=e=>{e.preventDefault();saveSetting('youtubeDelay',{YouTubeDelay:+$('ytDelay').value})}

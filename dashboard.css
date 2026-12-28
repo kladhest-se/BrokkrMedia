@@ -88,7 +88,7 @@ body:has(#drawer[open]){overflow:hidden}
 #clientKey input,#clientKey select{margin:0;min-width:0;width:100%}
 #keyTools{display:flex;flex-wrap:wrap;gap:8px}
 #keyValue{display:block;width:100%;padding:10px;font:13px/1.5 monospace;color:inherit;background:#0e1822;border:1px solid #43576b;border-radius:8px;resize:vertical;overflow-wrap:anywhere}
-#storageSummary{overflow-wrap:anywhere}
+#workerPath,#storageSummary{overflow-wrap:anywhere}
 .pathField,.folderActions{display:flex;gap:8px;flex-wrap:wrap}
 .pathField input{min-width:0;flex:1}
 #folderPicker{border:1px solid var(--edge);background:#101821;border-radius:12px;padding:14px;display:grid;gap:12px;overflow-wrap:anywhere}

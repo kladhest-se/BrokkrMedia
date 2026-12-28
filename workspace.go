@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/google/uuid"
 )
 
 // Older configurations may specify individual paths instead.
@@ -25,6 +27,11 @@ func (c *Config) prepareStorage() error {
 			if filepath.IsLocal(rel) || filepath.IsLocal(rev) {
 				return fmt.Errorf("BaseDir and library %s must be separate", folder)
 			}
+		}
+	}
+	if st, err := os.Lstat(base); err == nil && st.Mode()&os.ModeSymlink != 0 {
+		if _, err := uuid.Parse(filepath.Base(base)); err == nil {
+			return fmt.Errorf("worker directory cannot be a symlink")
 		}
 	}
 	c.BaseDir = base
@@ -83,9 +90,37 @@ func (c *Config) loadStorage() error {
 	return c.prepareStorage()
 }
 
+// Keep the identity in local service state, never on the shared mount.
+func (w *Worker) loadWorkerID() error {
+	path := filepath.Join(os.Getenv("BROKKR_STATE"), "worker-uuid")
+	b, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		b = []byte(uuid.NewString())
+		if err := save(path, b); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	}
+	id, err := uuid.Parse(string(b))
+	if err != nil || id.String() != string(b) || id == uuid.Nil {
+		return fmt.Errorf("invalid worker UUID in %s", path)
+	}
+	w.workerID = id.String()
+	return nil
+}
+
+func (w *Worker) workerFolder(base string) bool {
+	return w.workerID != "" && filepath.Base(base) == w.workerID
+}
+
 // The dashboard lock protects settings and benchmark starts. Never wait for
 // API streams here, since they also acquire the dashboard lock for progress.
 func (w *Worker) changeStorage(path string) error {
+	return w.configureStorage(path, false)
+}
+
+func (w *Worker) configureStorage(path string, isolated bool) error {
 	d := &w.ui
 	if len(d.Running) > 0 || len(d.Queue) > 0 || d.Bench.Running || !w.storageMu.TryLock() {
 		return fmt.Errorf("Wait for jobs and benchmarks to finish, then try again.")
@@ -98,17 +133,33 @@ func (w *Worker) changeStorage(path string) error {
 	if err != nil || base == "/" {
 		return fmt.Errorf("Choose an existing directory accessible to BrokkrMedia.")
 	}
+	parent := base
+	if isolated {
+		if w.workerID == "" || w.workerFolder(base) {
+			return fmt.Errorf("Select the share root above the worker UUID folder.")
+		}
+		base = filepath.Join(parent, w.workerID)
+	}
 	if w.BaseDir != "" {
 		old, err := filepath.EvalSymlinks(w.BaseDir)
 		if err != nil {
 			return err
 		}
-		if old != base {
+		switching := isolated && old == parent || !isolated && w.workerFolder(old) && filepath.Dir(old) == base
+		if old != base && !switching {
 			rel, _ := filepath.Rel(old, base)
 			rev, _ := filepath.Rel(base, old)
 			if filepath.IsLocal(rel) || filepath.IsLocal(rev) {
 				return fmt.Errorf("Choose a directory separate from the current workspace.")
 			}
+		}
+	}
+	if isolated {
+		if err := os.Mkdir(base, 0700); err != nil && !os.IsExist(err) {
+			return err
+		}
+		if st, err := os.Lstat(base); err != nil || !st.IsDir() {
+			return fmt.Errorf("Expected a real worker directory at %s", base)
 		}
 	}
 	cfg := Config{BaseDir: base, Roots: w.Roots}
