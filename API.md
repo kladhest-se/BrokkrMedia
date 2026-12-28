@@ -6,7 +6,7 @@ Any HTTPS client can submit jobs. No application registration list, dashboard se
 
 1. Open **Clients → Add client**. Choose a display name and privileges. The dashboard generates a random ID and a key immediately. Cancelling leaves the preview inactive.
 2. Select an expiry date (end of day UTC). The default is one calendar year. Clear the date for a non-expiring key. Existing keys retain their expiry, including legacy keys without one.
-3. For file operations, expand **Media folders** and grant the aliases this client may read. For example, with `"Roots":{"shared":{"rushes":"/srv/rushes"}}` in config.json, the dashboard preselects `rushes` for new clients. Aliases outside the `shared` group require explicit selection. An empty grant list still allows connectivity and status checks. Paths are resolved on the server from configuration. The client cannot provide arbitrary server paths.
+3. All clients use the server data directory automatically. For a file at `incoming/tv/show.mp4`, send `"Root":"data","Path":"tv/show.mp4"` or `"Root":"tv","Path":"show.mp4"`. Direct non-hidden subdirectories of incoming are aliases. Configured mappings take precedence, except for the reserved `data` alias. Only place media intended for all scan and conversion clients in incoming. Sources must already be visible to the server.
 4. Save the client and store the complete key securely before closing. The server persists a digest of the secret. Edits keep the key. Rotation invalidates the old key and keeps the expiry unless already expired, in which case it renews for a year. Revocation and expiry block subsequent requests. They do not cancel a stream already accepted.
 
 | Privilege | Allowed operations |

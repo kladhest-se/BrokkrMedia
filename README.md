@@ -35,8 +35,8 @@ sudo /usr/local/sbin/brokkrmediactl check
 ```
 
 - Set `Listen` to the host’s LAN IP and port, for example `192.168.1.20:8790`. Restrict access to trusted clients and administrators.
-- In `Roots`, map each client library folder name to its Linux mount path. For example, map `media-video-tv` to `/mnt/media/media-video-tv`. Give the `brokkrmedia` user read access.
-- Set `BaseDir` to an existing writable directory outside your libraries. BrokkrMedia creates `queue`, `working` and `finished/<client>`. See [shared storage](SETUP.md#worker-storage) for permissions and migration.
+- For external sources, in `Roots.shared`, map each client library folder name to its Linux mount path. For example, map `media-video-tv` to `/mnt/media/media-video-tv`. Give the `brokkrmedia` user read access.
+- Choose a data directory in **Settings → General** (default `/opt/brokkrmedia/data`). BrokkrMedia creates `incoming`, `queue`, `working` and `finished/<client>`. See [shared storage](SETUP.md#worker-storage) for permissions and migration.
 - Check for ffprobe, AAC, libx264 and libx265. VAAPI is optional. The check should report both binaries under `/opt/brokkrmedia/tools`. If either is missing, rerun `sudo ./install.sh` from the checkout while idle and restart the service. To install offline, supply both root-owned executables there before installation.
 
 ### 3. Start the service
@@ -92,4 +92,4 @@ Repeated YouTube benchmarks wait two minutes after each download attempt. Set th
 
 ### Client API keys
 
-Open **Clients → Add client**, enter a name and choose privileges. The key is visible immediately and works after saving. Expiration defaults to one year. Clear the date to disable expiry. Grant media aliases under **Media folders** for scans and conversions. Only aliases under the optional `shared` group are preselected. Any number of clients can use the same mapping with separate credentials. See the [API guide and runnable example](API.md).
+Open **Clients → Add client**, enter a name and choose privileges. The key is visible immediately and works after saving. Expiration defaults to one year. Clear the date to disable expiry. All clients automatically use the server data directory. Any number of clients can use the same mapping with separate credentials. See the [API guide and runnable example](API.md).

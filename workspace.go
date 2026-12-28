@@ -43,6 +43,9 @@ func (c *Config) prepareStorage() error {
 		}
 		return nil
 	}
+	if err = ensure("incoming", 0750); err != nil {
+		return err
+	}
 	if err = ensure("queue", 0700); err != nil {
 		return err
 	}
@@ -61,5 +64,80 @@ func (c *Config) prepareStorage() error {
 		}
 		c.Finished[id] = filepath.Join(base, path)
 	}
+	return nil
+}
+
+const defaultDataDir = "/opt/brokkrmedia/data"
+
+func storageFile() string { return filepath.Join(os.Getenv("BROKKR_STATE"), "data-directory") }
+
+func (c *Config) loadStorage() error {
+	path, err := os.ReadFile(storageFile())
+	if err == nil {
+		c.BaseDir, c.WorkDir, c.Finished = string(path), "", nil
+	} else if !os.IsNotExist(err) {
+		return err
+	} else if c.BaseDir == "" && c.WorkDir == "" && len(c.Finished) == 0 {
+		c.BaseDir = defaultDataDir
+	}
+	return c.prepareStorage()
+}
+
+// The dashboard lock protects settings and benchmark starts. Never wait for
+// API streams here, since they also acquire the dashboard lock for progress.
+func (w *Worker) changeStorage(path string) error {
+	d := &w.ui
+	if len(d.Running) > 0 || len(d.Queue) > 0 || d.Bench.Running || !w.storageMu.TryLock() {
+		return fmt.Errorf("Wait for jobs and benchmarks to finish, then try again.")
+	}
+	defer w.storageMu.Unlock()
+	if !filepath.IsAbs(path) || filepath.Clean(path) == "/" {
+		return fmt.Errorf("Choose an absolute path to a dedicated data directory.")
+	}
+	base, err := filepath.EvalSymlinks(path)
+	if err != nil || base == "/" {
+		return fmt.Errorf("Choose an existing directory accessible to BrokkrMedia.")
+	}
+	if w.BaseDir != "" {
+		old, err := filepath.EvalSymlinks(w.BaseDir)
+		if err != nil {
+			return err
+		}
+		if old != base {
+			rel, _ := filepath.Rel(old, base)
+			rev, _ := filepath.Rel(base, old)
+			if filepath.IsLocal(rel) || filepath.IsLocal(rev) {
+				return fmt.Errorf("Choose a directory separate from the current workspace.")
+			}
+		}
+	}
+	cfg := Config{BaseDir: base, Roots: w.Roots}
+	if err := cfg.prepareStorage(); err != nil {
+		return err
+	}
+	next := Worker{Config: cfg}
+	for id := range w.keys {
+		if w.profile(id).Generic {
+			if err := next.prepareClientFolder(id); err != nil {
+				return err
+			}
+		}
+	}
+	for _, sub := range []string{"queue", "working", "finished"} {
+		f, err := os.CreateTemp(filepath.Join(base, sub), ".check-*")
+		if err != nil {
+			return fmt.Errorf("BrokkrMedia needs write access to %s.", sub)
+		}
+		f.Close()
+		if err := os.Remove(f.Name()); err != nil {
+			return err
+		}
+	}
+	if err := save(storageFile(), []byte(base)); err != nil {
+		return fmt.Errorf("Cannot save data directory.")
+	}
+	w.BaseDir, w.WorkDir, w.Finished = base, cfg.WorkDir, cfg.Finished
+	d.queueFile = filepath.Join(base, "queue", "waiting.json")
+	d.persist()
 	return nil
 }

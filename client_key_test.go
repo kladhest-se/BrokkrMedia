@@ -110,7 +110,7 @@ func TestGenericClientLifecycle(t *testing.T) {
 	if err := os.WriteFile("server.der", []byte("cert"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	cfg := Config{BaseDir: dir, Roots: map[string]map[string]string{"library": {"films": "/srv/films", "private": "/srv/private"}}}
+	cfg := Config{BaseDir: dir, Roots: map[string]map[string]string{"shared": {"films": "/srv/films"}, "library": {"private": "/srv/private"}}}
 	if err := cfg.prepareStorage(); err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestGenericClientLifecycle(t *testing.T) {
 	}
 	status("films", 401)
 	start := time.Now()
-	body := map[string]any{"Op": "createClient", "Name": "Third party", "ID": id, "Access": "convert", "Secret": secret, "Grants": map[string]string{"films": "library"}}
+	body := map[string]any{"Op": "createClient", "Name": "Third party", "ID": id, "Access": "convert", "Secret": secret}
 	submit := func(code int) string {
 		t.Helper()
 		b, _ := json.Marshal(body)
@@ -166,6 +166,7 @@ func TestGenericClientLifecycle(t *testing.T) {
 	}
 	status("films", 200)
 	status("private", 403)
+	status("data", 200)
 	body["Op"] = "editClient"
 	body["Expires"] = start.Unix() - 1
 	submit(400)

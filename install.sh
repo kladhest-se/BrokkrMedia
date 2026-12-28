@@ -20,6 +20,7 @@ id brokkrmedia >/dev/null 2>&1 || useradd --system -g brokkrmedia -d /var/lib/br
 if getent group render >/dev/null; then usermod -aG render brokkrmedia;fi
 install -d -m 0750 -o root -g brokkrmedia /var/lib/brokkrmedia
 install -d -m 0700 -o brokkrmedia -g brokkrmedia /var/cache/brokkrmedia
+test -d /opt/brokkrmedia/data || install -d -m 0750 -o brokkrmedia -g brokkrmedia /opt/brokkrmedia/data
 install -D -m 0755 brokkrmedia /opt/brokkrmedia/bin/brokkrmedia
 install -D -m 0755 brokkrmediactl /opt/brokkrmedia/bin/brokkrmediactl
 # Keep the existing command available on the administrator's PATH.

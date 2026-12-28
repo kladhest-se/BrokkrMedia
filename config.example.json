@@ -1,18 +1,9 @@
 {
- "BaseDir":"/var/cache/brokkrmedia",
+ "BaseDir":"/opt/brokkrmedia/data",
  "Listen":"127.0.0.1:8790",
  "Encoder":"auto",
  "Device":"/dev/dri/renderD128",
  "From":0,
  "Until":0,
- "Roots":{
-  "playarr":{
-   "media-video-creator":"/srv/media/media-video-creator",
-   "media-video-tv":"/srv/media/media-video-tv",
-   "media-video-movie":"/srv/media/media-video-movie"
-  },
-  "podarr":{
-   "media-video-podcast":"/srv/media/media-video-podcast"
-  }
- }
+ "Roots":{"shared":{}}
 }

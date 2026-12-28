@@ -317,7 +317,6 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 	}
 	var input struct {
 		Expires                                                                                           *int64
-		Grants                                                                                            map[string]string
 		Secret                                                                                            string
 		Op, ID, Name, Access, Username, Password, NewPassword, Digest, Root, Path, Filter, Search, Period string
 		YouTube                                                                                           bool
@@ -415,15 +414,7 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 				http.Error(out, "Choose a name, privileges and a future expiration.", 400)
 				return
 			}
-			if profile.Generic {
-				for alias, source := range input.Grants {
-					if w.Roots[source][alias] == "" {
-						http.Error(out, "Unknown media folder", 400)
-						return
-					}
-				}
-				profile.Grants = input.Grants
-			}
+
 		}
 		if generic && input.Op == "createClient" {
 			if !generatedSecret.MatchString(input.Secret) {
@@ -520,6 +511,11 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 			http.Error(out, "Cannot save encoder choice.", 500)
 			return
 		}
+	} else if input.Op == "storage" {
+		if err := w.changeStorage(strings.TrimSpace(input.Path)); err != nil {
+			http.Error(out, err.Error(), 400)
+			return
+		}
 	} else if input.Op == "youtubeDelay" {
 		if input.YouTubeDelay < 0 || input.YouTubeDelay > 3600 {
 			http.Error(out, "Choose 0 to 3600 seconds.", 400)
@@ -607,7 +603,7 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 	clients := map[string]any{}
 	for id := range w.keys {
 		p := w.profile(id)
-		clients[id] = map[string]any{"Name": p.Name, "Access": p.Access, "Expires": p.Expires, "Expired": p.expired(now), "Generic": p.Generic, "Grants": p.Grants, "Paired": true, "Roots": w.mediaRoots(id, p), "Finished": w.outputFolder(id, p)}
+		clients[id] = map[string]any{"Name": p.Name, "Access": p.Access, "Expires": p.Expires, "Expired": p.expired(now), "Generic": p.Generic, "Paired": true, "Roots": w.mediaRoots(id, p), "Finished": w.outputFolder(id, p)}
 	}
 	cert, _ := os.ReadFile("server.der")
 	h.Set("Content-Type", "application/json")

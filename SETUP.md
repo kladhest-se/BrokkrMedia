@@ -11,7 +11,7 @@ sudoedit /var/lib/brokkrmedia/config.json
 sudo /usr/local/sbin/brokkrmediactl check
 ```
 
-Set Listen to the host's LAN IP with port 8790. The loopback default prevents remote access. Allow TCP 8790 only from authorized clients and admin devices. Replace the sample Roots with your own paths and client IDs. Remove unused entries. Source folders require only read and directory traversal access. Each alias must match a folder under the client media root. Allow room for one converted file under /var/cache/brokkrmedia and space for both versions on the client. The client app needs write and hard link support.
+Set Listen to the host's LAN IP with port 8790. The loopback default prevents remote access. Allow TCP 8790 only from authorized clients and admin devices. For external libraries, add aliases and paths such as `"Roots":{"shared":{"tv":"/srv/tv"}}`. Remove unused entries. Source folders require only read and directory traversal access. Each alias must match a folder under the client media root. Allow room for one converted file in the data directory and space for both versions on the client. The client app needs write and hard link support.
 
 Check the encoder list and both VAAPI test results. Auto tries GPU encoding then CPU fallback. Decoding uses CPU. Set Encoder to cpu or vaapi to force one. If adding another GPU, identify its render node, set Device and pass the same path to brokkrmediactl check as an extra argument.
 
@@ -29,7 +29,7 @@ Any third-party client can use the [API](API.md). Application selection is unnec
 
 ### Optional Synology clients
 
-In BrokkrMedia → Clients, select Add client, enter a name, choose Scan and transcode, grant the relevant media folders and save. Copy the generated API key. In Settings → Remote Transcoding → Add connection, enter the HTTPS address, API key and media root above the mapped folders. Choose Test and save. Each app trusts the paired server certificate and stores its credential in its private queue file. Protect app data backups.
+In BrokkrMedia → Clients, select Add client, enter a name, choose Scan and transcode and save. Copy the generated API key. In Settings → Remote Transcoding → Add connection, enter the HTTPS address, API key and media root above the mapped folders. Choose Test and save. Each app trusts the paired server certificate and stores its credential in its private queue file. Protect app data backups.
 
 Start with automatic conversion off. Scan library, convert one eligible SDR video, then verify seeking, audio and Direct Play in Plex on Apple TV. Conversion replaces the original after verification. Keep independent backups. The client removes its rollback copy after the library update succeeds. Pausing restarts interrupted work from scratch on resume. Check failures with sudo journalctl -u brokkrmedia -n 50.
 
@@ -47,9 +47,11 @@ The dashboard shows active and submitted waiting jobs, client folder paths, enco
 
 ## Worker storage
 
-Use HTTPS delivery by leaving Shared base directory empty in each client. The worker still needs read access to the original files through Roots. For example, a client with media root `/media` sends `tv` and the relative filename for files in `/media/tv`. The worker resolves `tv` using that client's Roots entry.
+Use HTTPS delivery by leaving Shared base directory empty in each client. The worker still needs read access to the original files through Roots. For example, a client with media root `/media` sends `tv` and the relative filename for files in `/media/tv`. The worker resolves `tv` under incoming/tv or via Roots.shared.tv.
 
-For shared delivery, mount a dedicated directory outside the media libraries and set `"BaseDir": "/mnt/brokkrmedia"` in config.json. The base must exist. On startup the worker creates `queue` for waiting job records, `working` for temporary files and `finished/<client>` for each configured client. The default local base for new installs is `/var/cache/brokkrmedia`. Existing WorkDir and Finished settings continue to work. To migrate, finish active jobs, remove both legacy keys, set BaseDir and restart. Existing files are not moved.
+For shared delivery, mount a dedicated directory outside the media libraries and set `"BaseDir": "/mnt/brokkrmedia"` in config.json. The base must exist. On startup the worker creates `queue` for waiting job records, `working` for temporary files and `finished/<client>` for each configured client. New installations use `/opt/brokkrmedia/data`. Upgrades retain existing paths. Under **Settings → General**, select an existing writable directory while the worker is idle. This immediately overrides BaseDir or legacy WorkDir and Finished settings. The choice persists in `/var/lib/brokkrmedia-ui/data-directory`. Existing files stay in place. Update any client-side shared output mounts to match.
+
+All clients with scan or conversion privileges can read media in `incoming` and aliases in `Roots.shared`. Keep private files elsewhere. The API does not upload originals. Mount library folders under `incoming` using the names sent by your clients, or configure external sources once in `Roots.shared` and restart. Existing private mappings continue to work for previously authorized keys. To share those libraries with new keys, add their aliases to `Roots.shared`.
 
 For a custom mount use a systemd override with the actual worker path.
 
@@ -60,6 +62,6 @@ RequiresMountsFor=/mnt/brokkrmedia
 ReadWritePaths=/mnt/brokkrmedia
 ```
 
-Give the service user write access to the base. Allow each client to traverse the parent directories and read, create and delete files only in its own finished directory. Check group membership, inherited ACLs and umask. Keep working private. Enter the corresponding base path on the client in Settings → Transcoding. Test and save verifies a temporary marker across both mounts.
+Give the service user write access to the base. Allow each client to traverse the parent directories and read, create and delete files only in its own finished directory. Check group membership, inherited ACLs and umask. Keep working private. Enter the corresponding base path on the client in Settings → Remote Transcoding. Test and save verifies a temporary marker across both mounts.
 
 BrokkrMedia publishes the verified result by renaming a partial file in the finished folder. The app copies it into a hidden file beside the original, verifies size and SHA-256, then checks the original and commits the import. The finished copy is removed after successful import. Check for retained copies after failed imports or interrupted transfers. Budget space for both copies and the original. Existing downloads are visible in the library while conversion runs.

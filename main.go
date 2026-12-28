@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -37,7 +38,8 @@ type Config struct {
 	Device      string
 }
 type Worker struct {
-	profiles map[string]clientProfile
+	storageMu sync.RWMutex
+	profiles  map[string]clientProfile
 	Config
 	keys  map[string][32]byte
 	ui    dashboard
@@ -137,7 +139,7 @@ func main() {
 	}
 	var w Worker
 	check(json.Unmarshal(read("config.json"), &w.Config))
-	check(w.Config.prepareStorage())
+	check(w.Config.loadStorage())
 	if w.Listen == "" || w.From < 0 || w.Until < 0 || w.From > 23 || w.Until > 23 {
 		log.Fatal("Invalid listen address or schedule")
 	}
@@ -188,6 +190,8 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		w.web(out, r)
 		return
 	}
+	w.storageMu.RLock()
+	defer w.storageMu.RUnlock()
 	app := r.Header.Get("X-Transcode-Client")
 	w.ui.Lock()
 	want, ok := w.keys[app]

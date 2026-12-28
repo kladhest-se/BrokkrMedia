@@ -23,6 +23,7 @@ UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
+ReadWritePaths=/opt/brokkrmedia/data
 ProtectHome=true
 ProtectKernelTunables=true
 ProtectControlGroups=true

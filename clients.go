@@ -75,15 +75,34 @@ func (w *Worker) storeClient(id string, profile clientProfile, hash [32]byte) er
 	return nil
 }
 
-// Grants refer to configured aliases, never to paths supplied by an API caller.
+// A dedicated input subtree keeps queue records and outputs out of the API.
 func (w *Worker) mediaRoots(id string, p clientProfile) map[string]string {
-	if !p.Generic {
-		return w.Roots[id]
-	}
 	roots := map[string]string{}
-	for alias, source := range p.Grants {
-		if path := w.Roots[source][alias]; path != "" {
+	for alias, path := range w.Roots["shared"] {
+		roots[alias] = path
+	}
+	// Keep pre-upgrade source mappings working without sharing private mounts.
+	if !p.Generic {
+		for alias, path := range w.Roots[id] {
 			roots[alias] = path
+		}
+	} else {
+		for alias, source := range p.Grants {
+			if path := w.Roots[source][alias]; path != "" {
+				roots[alias] = path
+			}
+		}
+	}
+	if w.BaseDir != "" {
+		incoming := filepath.Join(w.BaseDir, "incoming")
+		roots["data"] = incoming
+		// Existing library clients send a folder alias and a path relative to it.
+		entries, _ := os.ReadDir(incoming)
+		for _, entry := range entries {
+			alias := entry.Name()
+			if entry.IsDir() && roots[alias] == "" && !strings.HasPrefix(alias, ".") {
+				roots[alias] = filepath.Join(incoming, alias)
+			}
 		}
 	}
 	return roots

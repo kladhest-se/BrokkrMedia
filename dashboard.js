@@ -48,6 +48,8 @@ function render(x){
  const running=Object.values(q.Running||{})
  $('state').textContent=paused?'Paused':running.length?running.length+' / '+q.Parallel+' running':'Idle'
  settings=q
+ settings.base=x.BaseDir||''
+ $('storageSummary').textContent=settings.base||'Individual paths'
  settings.cards=x.Cards||[]
  $('gpuSummary').textContent=x.Selected||'Server default'
  $('delaySummary').textContent=(q.YouTubeDelay??120)+' seconds'
@@ -88,7 +90,7 @@ function render(x){
   jobs('pending',pending,'No matching jobs waiting')
   jobs('log',q.History,'No matching records',true)
  }
- renderClients(apps,x.Mappings,x.Certificate)
+ renderClients(apps,x.Certificate)
  const test=x.Benchmark
  renderTestStats(test)
  $('state').textContent=test.Running?'Benchmarking':$('state').textContent
@@ -124,8 +126,8 @@ function signedIn(ok){
 const clientPanel=$('clientKey')
 const accessLabels={convert:'Scan and transcode',scan:'Scan only',status:'Status only'}
 let clientSnapshot='',clientSaving=false,clientID='',draftSecret=''
-function renderClients(apps,mappings,certificate){
- const snapshot=JSON.stringify([apps,mappings,certificate])
+function renderClients(apps,certificate){
+ const snapshot=JSON.stringify([apps,certificate])
  if(snapshot===clientSnapshot&&$('apps').childElementCount)return
  clientSnapshot=snapshot
  const cards=[]
@@ -134,19 +136,19 @@ function renderClients(apps,mappings,certificate){
   card.className='clientCard'
   const expiry=a.Expires?new Date(a.Expires*1000).toLocaleDateString():''
   card.append(element('b',a.Name),element('span',a.Expired?'Expired · '+expiry:expiry?'Expires · '+expiry:'No expiration'),element('span',accessLabels[a.Access]))
-  card.onclick=()=>editClient(id,a,mappings,certificate)
+  card.onclick=()=>editClient(id,a,certificate)
   cards.push(card)
  }
  const add=element('button','')
  add.className='clientCard addClient'
  add.append(element('b','＋'),element('span','Add client'))
- add.onclick=()=>editClient('',{},mappings,certificate)
+ add.onclick=()=>editClient('',{},certificate)
  $('apps').replaceChildren(...cards,add)
 }
 function randomHex(bytes){
  return Array.from(crypto.getRandomValues(new Uint8Array(bytes)),n=>n.toString(16).padStart(2,'0')).join('')
 }
-function editClient(id,a,mappings,certificate){
+function editClient(id,a,certificate){
  const editing=!!id,name=$('clientName'),access=$('clientAccess'),expiry=$('clientExpiry')
  clientID=id||'client-'+randomHex(16)
  draftSecret=editing?'':randomHex(32)
@@ -172,46 +174,12 @@ function editClient(id,a,mappings,certificate){
  const initialExpiry=expiry.value
  access.onchange=()=>{$('clientHelp').textContent=({convert:'Check status, inspect media and submit conversion jobs.',scan:'Check status and inspect media without converting files.',status:'Check worker and job status without scanning or converting media.'})[access.value]}
  access.onchange()
- const folders=$('clientFolders')
- folders.replaceChildren()
- const grants=new Map()
- if(editing&&!a.Generic){
-  for(const [alias,path] of Object.entries(a.Roots||{}))folders.append(element('p',alias+' → '+path))
- }else{
-  const options=new Map()
-  for(const [source,roots] of Object.entries(mappings||{})){
-   for(const [alias,path] of Object.entries(roots||{})){
-    if(!options.has(alias))options.set(alias,[])
-    options.get(alias).push([source,path])
-   }
-  }
-  for(const [alias,choices] of options){
-   const label=element('label',alias),select=document.createElement('select')
-   select.add(new Option('No access',''))
-   for(const [source,path] of choices)select.add(new Option(path+' · '+source,source))
-   select.value=editing?a.Grants?.[alias]||'':choices.some(([s])=>s==='shared')?'shared':''
-   grants.set(alias,select)
-   label.append(select);folders.append(label)
-  }
-  if(!options.size)folders.append(element('p','No media folders configured on this server.'))
- }
- $('folderOptions').open=false
- const updateCount=()=>{
-  const count=editing&&!a.Generic?Object.keys(a.Roots||{}).length:[...grants.values()].filter(s=>s.value).length
-  $('folderSummary').textContent='Media folders · '+count+' allowed'
-  $('folderHint').hidden=!!count||access.value==='status'
- }
- folders.onchange=updateCount
- const explain=access.onchange
- access.onchange=()=>{explain();updateCount()}
- updateCount()
  $('clientForm').onsubmit=e=>{
   e.preventDefault()
   if(!name.value.trim()){$('clientError').textContent='Enter a client name.';return}
   const Expires=editing&&expiry.value===initialExpiry?a.Expires:expiry.value?Date.parse(expiry.value+'T23:59:59Z')/1000:0
   if(Expires&&Expires<=Date.now()/1000){$('clientError').textContent='Select a future expiry date or clear it.';return}
-  const Grants=Object.fromEntries([...grants].filter(([,s])=>s.value).map(([k,s])=>[k,s.value]))
-  clientAction(editing?'editClient':'createClient',{Name:name.value.trim(),Access:access.value,Expires,Grants,Secret:draftSecret})
+  clientAction(editing?'editClient':'createClient',{Name:name.value.trim(),Access:access.value,Expires,Secret:draftSecret})
  }
  $('rotateKey').onclick=()=>{if(confirm('Replace the current key immediately? Unsaved edits will be discarded.'))clientAction('rotateClient')}
  $('removeKey').onclick=()=>{if(confirm('Remove this client and revoke its key? Media folders will stay in place.'))clientAction('revokeClient')}
@@ -304,8 +272,8 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
 })
 $('login').onsubmit=e=>{e.preventDefault();send('login',{Username:$('username').value,Password:$('password').value});$('password').value=''}
 const drawer=$('drawer')
-const editorOps=['youtubeDelay','accelerator','parallel','schedule','enableLogin','disableLogin','changePassword']
-const titles={ytTiming:'YouTube benchmark delay',deviceForm:'Transcoding device',limits:'Parallel jobs',schedule:'Conversion hours',access:'Dashboard sign-in',changePassword:'Change password'}
+const editorOps=['storage','youtubeDelay','accelerator','parallel','schedule','enableLogin','disableLogin','changePassword']
+const titles={storageForm:'Data directory',ytTiming:'YouTube benchmark delay',deviceForm:'Transcoding device',limits:'Parallel jobs',schedule:'Conversion hours',access:'Dashboard sign-in',changePassword:'Change password'}
 const tabs=[...document.querySelectorAll('#settings .subtabs button')]
 tabs.forEach((tab,i)=>{
  tab.onclick=()=>{
@@ -342,6 +310,7 @@ document.querySelectorAll('[data-edit]').forEach(button=>button.onclick=()=>{
   }))
   $('gpuChoice').value=settings.cards.some(a=>a.Available&&a.ID===settings.Accelerator)?settings.Accelerator:'cpu'
  }
+ $('dataDirectory').value=settings.base||'/opt/brokkrmedia/data'
  $('ytDelay').value=settings.YouTubeDelay??120
  $('parallel').value=settings.Parallel||1
  $('from').value=settings.From
@@ -366,6 +335,7 @@ function saveSetting(op,data){
  saving(true)
  send(op,data)
 }
+$('storageForm').onsubmit=e=>{e.preventDefault();saveSetting('storage',{Path:$('dataDirectory').value.trim()})}
 $('schedule').onsubmit=e=>{e.preventDefault();saveSetting('schedule',{From:+$('from').value,Until:+$('until').value})}
 $('deviceForm').onsubmit=e=>{e.preventDefault();saveSetting('accelerator',{ID:$('gpuChoice').value})}
 $('ytTiming').onsubmit=e=>{e.preventDefault();saveSetting('youtubeDelay',{YouTubeDelay:+$('ytDelay').value})}
