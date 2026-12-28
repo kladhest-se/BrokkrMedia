@@ -46,7 +46,7 @@ sudo systemctl enable --now brokkrmedia
 sudo systemctl status brokkrmedia --no-pager
 ```
 
-Open `https://192.168.1.20:8790/` using your host’s address. Verify the self-signed certificate fingerprint before signing in. In PlayArr or PodArr, open **Settings → Connections → BrokkrMedia**, connect and approve the request in the dashboard. Test one video before enabling automatic conversion.
+Open `https://192.168.1.20:8790/` using your host’s address. Verify the self-signed certificate fingerprint before signing in. Create a [client key](API.md) and paste it into your client. Test one video before enabling automatic conversion.
 
 ## Update from the checkout
 
@@ -92,4 +92,4 @@ Repeated YouTube benchmarks wait two minutes after each download attempt. Set th
 
 ### Client API keys
 
-Under **Clients**, select **Add client**, choose an unused application mapping, enter a display name and select privileges. **Scan and transcode** allows conversions. **Scan only** allows inspection without conversion. **Status only** permits connection tests and status checks. Select **Create client** to generate a key. Copy the key into the app’s Remote Transcoding settings. The key includes the server certificate and a private token. Only the token digest is stored on the server. **Rotate key** replaces it immediately. **Remove client** blocks future requests without deleting media or changing folder mappings.
+Open **Clients → Add client**, enter a name and choose privileges. The key is visible immediately and works after saving. Expiration defaults to one year. Clear the date to disable expiry. Grant media aliases under **Media folders** for scans and conversions. Only aliases under the optional `shared` group are preselected. Any number of clients can use the same mapping with separate credentials. See the [API guide and runnable example](API.md).

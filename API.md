@@ -1,13 +1,87 @@
 # BrokkrMedia client API v1
 
-Add a client under Roots in config.json, for example `"studio-1":{"rushes":"/srv/rushes"}`. IDs start with a lowercase ASCII letter and allow lowercase letters, digits, underscores and hyphens up to 63 characters. Only expose folders the client may read. Grant the service account read access. Run `sudo /usr/local/sbin/brokkrmediactl pair studio-1` after saving configuration. Repeating pair rotates access. Use revoke with the same ID to withdraw access. These commands restart the service.
+Any HTTPS client can submit jobs. No application registration list, dashboard session or application-specific header value is required. Each saved key identifies one client. Use separate keys for different installations, even when they have the same display name.
 
-Split the private pairing code on dots into client ID, unpadded base64url DER certificate and bearer secret. Trust only that certificate and verify the TLS name brokkrmedia using TLS 1.3. Never follow redirects. Store the code as a secret. The following illustrates a request after TLS negotiation.
+## Provision a key
+
+1. Open **Clients → Add client**. Choose a display name and privileges. The dashboard generates a random ID and a key immediately. Cancelling leaves the preview inactive.
+2. Select an expiry date (end of day UTC). The default is one calendar year. Clear the date for a non-expiring key. Existing keys retain their expiry, including legacy keys without one.
+3. For file operations, expand **Media folders** and grant the aliases this client may read. For example, with `"Roots":{"shared":{"rushes":"/srv/rushes"}}` in config.json, the dashboard preselects `rushes` for new clients. Aliases outside the `shared` group require explicit selection. An empty grant list still allows connectivity and status checks. Paths are resolved on the server from configuration. The client cannot provide arbitrary server paths.
+4. Save the client and store the complete key securely before closing. The server persists a digest of the secret. Edits keep the key. Rotation invalidates the old key and keeps the expiry unless already expired, in which case it renews for a year. Revocation and expiry block subsequent requests. They do not cancel a stream already accepted.
+
+| Privilege | Allowed operations |
+| --- | --- |
+| Status only | GET /v1/status without op, GET /v1/jobs/{JobID} for this client, POST /v1/job with Op=test |
+| Scan only | Status operations, Op=scan and capacity checks for scan |
+| Scan and transcode | All of the above plus Op=convert and capacity checks for convert |
+
+## Authenticate and check capacity
+
+Split the key on dots into `clientID.certificate.secret`. The middle field is the unpadded base64url encoding of the worker’s DER certificate. Use the first field verbatim in X-Transcode-Client and only the last field as the bearer token. Connect to the worker’s host and port using TLS 1.3 with the TLS server name `brokkrmedia`. Trust the certificate in the key. Do not follow redirects, log credentials or send them in URLs. A browser dashboard certificate can differ from the API certificate.
+
+This standalone Go example reads a key from standard input and takes the HTTPS server URL as its only argument. Run `go run status.go https://media-host:8790 < client.key` with a private key file.
+
+```go
+package main
+
+import (
+    "crypto/tls"
+    "crypto/x509"
+    "encoding/base64"
+    "fmt"
+    "io"
+    "log"
+    "net/http"
+    "net/url"
+    "os"
+    "strings"
+    "time"
+)
+
+func main() {
+    if len(os.Args) != 2 { log.Fatal("expected HTTPS server URL") }
+    u, err := url.Parse(os.Args[1])
+    if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
+        (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+        log.Fatal("invalid server URL")
+    }
+    raw, err := io.ReadAll(io.LimitReader(os.Stdin, 16384))
+    parts := strings.Split(strings.TrimSpace(string(raw)), ".")
+    if err != nil || len(parts) != 3 { log.Fatal("invalid key") }
+    der, err := base64.RawURLEncoding.DecodeString(parts[1])
+    if err != nil { log.Fatal("invalid certificate encoding") }
+    cert, err := x509.ParseCertificate(der)
+    if err != nil { log.Fatal("invalid certificate") }
+    roots := x509.NewCertPool()
+    roots.AddCert(cert)
+    client := http.Client{
+        Timeout: 15 * time.Second,
+        CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+        Transport: &http.Transport{TLSClientConfig: &tls.Config{
+            RootCAs: roots, ServerName: "brokkrmedia", MinVersion: tls.VersionTLS13,
+        }},
+    }
+    u.Path = "/v1/status"
+    req, err := http.NewRequest("GET", u.String(), nil)
+    if err != nil { log.Fatal(err) }
+    req.Header.Set("X-Transcode-Client", parts[0])
+    req.Header.Set("Authorization", "Bearer "+parts[2])
+    resp, err := client.Do(req)
+    if err != nil { log.Fatal(err) }
+    defer resp.Body.Close()
+    fmt.Println(resp.Status)
+    io.Copy(os.Stdout, resp.Body)
+}
+```
+
+## Submit a job
+
+Use the ID and secret from the same key on every request. Replace the placeholders below.
 
 ```http
 POST /v1/job HTTP/1.1
 Host: media-host:8790
-X-Transcode-Client: studio-1
+X-Transcode-Client: <clientID>
 Authorization: Bearer <secret>
 Content-Type: application/json
 
@@ -16,7 +90,7 @@ Content-Type: application/json
 
 Send up to 8192 bytes. Use {"Op":"test"} alone to check connectivity and capabilities. For scan or convert, supply a relative path under a configured alias, exact byte size and integer Unix modification time in nanoseconds (checked to whole seconds). Both sides must see the same source. Supported extensions include MP4, M4V, MOV, WebM and MKV.
 
-Handle HTTP 400 for malformed requests, 401 for invalid credentials and 403 for disallowed inputs. For HTTP 200 read newline-delimited JSON one line at a time from the decoded HTTP body.
+Handle HTTP 400 for malformed requests, 401 for invalid, expired or revoked credentials and 403 for insufficient privileges or disallowed inputs. For HTTP 200 read newline-delimited JSON one line at a time from the decoded HTTP body.
 
 * Connected returns test diagnostics in Detail.
 * Eligible means a scan recommends conversion. Skipped and Failed include a reason.
@@ -28,7 +102,7 @@ Closing the connection cancels work. Requests have a 12-hour limit. The worker d
 
 ## Optional shared delivery
 
-For a configured Finished directory send Shared=true with convert. Ready then includes File, a relative MP4 basename, with Size and Digest and no binary body. Verify the copy before import, then remove it from that client's isolated folder. To test a mapping, create a file named .probe- followed by a random 26-character uppercase base32 token, containing exactly that token. Send Op=test, Shared=true and the token as Probe. Require Connected with File equal to the token and remove your probe. Cancelled is terminal. Retry Waiting within 90 seconds to retain the queue entry. The dashboard persists submitted waiting requests and history. Clients keep responsibility for retries and final import.
+With BaseDir, the client-specific directory is `finished/<clientID>`. Use the first field of the key, even if the display name changes. For a configured finished directory send Shared=true with convert. Ready then includes File, a relative MP4 basename, with Size and Digest and no binary body. Verify the copy before import, then remove it from that client's isolated folder. To test a mapping, create a file named .probe- followed by a random 26-character uppercase base32 token, containing exactly that token. Send Op=test, Shared=true and the token as Probe. Require Connected with File equal to the token and remove your probe. Cancelled is terminal. Retry Waiting within 90 seconds to retain the queue entry. The dashboard persists submitted waiting requests and history. Clients keep responsibility for retries and final import.
 
 ## Worker capacity
 

@@ -8,15 +8,18 @@
 <div class="row"><h2 id="keyTitle">Add client</h2><button id="closeKey" aria-label="Close client editor">×</button></div>
 <div class="clientBody">
 <form id="clientForm">
-<label>Application<select id="clientApp" required></select></label>
+
 <label>Client name<input id="clientName" required maxlength="80" placeholder="Living room NAS"></label>
 <label>Privileges<select id="clientAccess"><option value="convert">Scan and transcode</option><option value="scan">Scan only</option><option value="status">Status only</option></select></label>
 <p id="clientHelp"></p>
-<small>MEDIA FOLDERS</small><div id="clientFolders"></div>
+<label>Expiration date (UTC)<input type="date" id="clientExpiry"></label>
+<p>Defaults to one year. Clear the date for no expiration.</p>
+<details id="folderOptions"><summary id="folderSummary"></summary><div id="clientFolders"></div></details>
+<p id="folderHint">Grant folder access above to scan or convert files.</p>
 <h3>API key</h3><p id="keyHint"></p>
 <div id="keyTools"><button type="button" id="rotateKey">Rotate key</button> <button type="button" class="danger" id="removeKey">Remove client</button></div>
 </form>
-<div id="issued" hidden><h3 id="issuedFor"></h3><p>Copy this key now. It will only be shown once. Paste it into Settings → Remote Transcoding → Add connection.</p><label>Client API key<input readonly id="keyValue" autocomplete="off"></label><button id="copyKey">Copy key</button></div>
+<div id="issued" hidden><h3 id="issuedFor"></h3><p id="issuedNote">Copy the key before closing this panel. Store it securely in your client.</p><label>Client API key<textarea rows="4" readonly id="keyValue" autocomplete="off" spellcheck="false"></textarea></label><button id="copyKey">Copy key</button></div>
 <p role="alert" class="danger" id="clientError"></p>
 </div>
 <footer><button id="cancelKey">Cancel</button><button class="primary" form="clientForm" id="saveClient">Create client</button></footer>

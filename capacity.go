@@ -13,7 +13,7 @@ type capacity struct {
 	Reason                                string
 }
 
-func (w *Worker) capacity(out http.ResponseWriter, r *http.Request, app string) {
+func (w *Worker) capacity(out http.ResponseWriter, r *http.Request, app string, profile clientProfile) {
 	if r.Method != "GET" {
 		out.Header().Set("Allow", "GET")
 		http.Error(out, "Use GET", 405)
@@ -25,11 +25,11 @@ func (w *Worker) capacity(out http.ResponseWriter, r *http.Request, app string) 
 		http.Error(out, "Invalid operation", 400)
 		return
 	}
-	if root := params.Get("root"); root != "" && !filepath.IsAbs(w.Roots[app][root]) {
+	if root := params.Get("root"); root != "" && !filepath.IsAbs(w.mediaRoots(app, profile)[root]) {
 		http.Error(out, "Unknown root", 403)
 		return
 	}
-	if params.Get("shared") == "1" && !filepath.IsAbs(w.Finished[app]) {
+	if params.Get("shared") == "1" && !filepath.IsAbs(w.outputFolder(app, profile)) {
 		http.Error(out, "Shared output unavailable", 403)
 		return
 	}

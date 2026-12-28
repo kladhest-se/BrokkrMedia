@@ -23,9 +23,13 @@ sudo systemctl enable --now brokkrmedia
 
 Manual fallback with sudo /usr/local/sbin/brokkrmediactl pair playarr or podarr prints a private code once. Keep codes out of chat and logs. Pairing again rotates that app's credential. Use sudo /usr/local/sbin/brokkrmediactl revoke podarr or substitute playarr to revoke. Both actions restart the worker and can interrupt jobs.
 
-## Optional Synology clients
+## Client setup
 
-In BrokkrMedia → Clients, select Add client, choose the configured app, enter a name, select privileges and click Create client and copy the API key. In Settings → Remote Transcoding → Add connection, enter the HTTPS address, API key and media root above the mapped folders. Choose Test and save. Each app trusts the paired server certificate and stores its credential in its private queue file. Protect app data backups.
+Any third-party client can use the [API](API.md). Application selection is unnecessary. The key contains a unique ID, which also names the shared output folder.
+
+### Optional Synology clients
+
+In BrokkrMedia → Clients, select Add client, enter a name, choose Scan and transcode, grant the relevant media folders and save. Copy the generated API key. In Settings → Remote Transcoding → Add connection, enter the HTTPS address, API key and media root above the mapped folders. Choose Test and save. Each app trusts the paired server certificate and stores its credential in its private queue file. Protect app data backups.
 
 Start with automatic conversion off. Scan library, convert one eligible SDR video, then verify seeking, audio and Direct Play in Plex on Apple TV. Conversion replaces the original after verification. Keep independent backups. The client removes its rollback copy after the library update succeeds. Pausing restarts interrupted work from scratch on resume. Check failures with sudo journalctl -u brokkrmedia -n 50.
 

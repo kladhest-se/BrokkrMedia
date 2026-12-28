@@ -2,12 +2,21 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
-type clientProfile struct{ Name, Access string }
+type clientProfile struct {
+	Name, Access string
+	Expires      int64
+	Generic      bool
+	Grants       map[string]string
+}
 type clientRecord struct {
 	clientProfile
 	Hash []byte
@@ -23,7 +32,7 @@ func (w *Worker) profile(id string) clientProfile {
 	if p, ok := w.profiles[id]; ok {
 		return p
 	}
-	return clientProfile{id, "convert"}
+	return clientProfile{Name: id, Access: "convert"}
 }
 func (w *Worker) loadClient(id string) {
 	data, err := os.ReadFile(webKey(id))
@@ -65,3 +74,74 @@ func (w *Worker) storeClient(id string, profile clientProfile, hash [32]byte) er
 	w.keys[id] = hash
 	return nil
 }
+
+// Grants refer to configured aliases, never to paths supplied by an API caller.
+func (w *Worker) mediaRoots(id string, p clientProfile) map[string]string {
+	if !p.Generic {
+		return w.Roots[id]
+	}
+	roots := map[string]string{}
+	for alias, source := range p.Grants {
+		if path := w.Roots[source][alias]; path != "" {
+			roots[alias] = path
+		}
+	}
+	return roots
+}
+func (w *Worker) outputFolder(id string, p clientProfile) string {
+	if p.Generic && w.BaseDir != "" {
+		return filepath.Join(w.BaseDir, "finished", id)
+	}
+	return w.Finished[id]
+}
+func (w *Worker) prepareClientFolder(id string) error {
+	if w.BaseDir == "" {
+		return nil
+	}
+	root, err := os.OpenRoot(w.BaseDir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	path := filepath.Join("finished", id)
+	if err := root.Mkdir(path, 0770); err != nil && !os.IsExist(err) {
+		return err
+	}
+	st, err := root.Lstat(path)
+	if err != nil || !st.IsDir() {
+		return fmt.Errorf("invalid finished folder")
+	}
+	return nil
+}
+
+var generatedID = regexp.MustCompile("^client-[a-f0-9]{32}$")
+var generatedSecret = regexp.MustCompile("^[a-f0-9]{64}$")
+
+func (w *Worker) loadGenericClients() error {
+	dir := os.Getenv("BROKKR_STATE")
+	if dir == "" {
+		dir = "."
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasPrefix(name, "web-") || !strings.HasSuffix(name, ".hash") {
+			continue
+		}
+		id := strings.TrimSuffix(strings.TrimPrefix(name, "web-"), ".hash")
+		if !generatedID.MatchString(id) {
+			continue
+		}
+		w.loadClient(id)
+		if w.profile(id).Generic {
+			if err := w.prepareClientFolder(id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+func (p clientProfile) expired(now time.Time) bool { return p.Expires != 0 && now.Unix() >= p.Expires }

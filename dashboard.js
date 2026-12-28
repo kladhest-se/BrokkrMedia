@@ -88,7 +88,7 @@ function render(x){
   jobs('pending',pending,'No matching jobs waiting')
   jobs('log',q.History,'No matching records',true)
  }
- renderClients(apps)
+ renderClients(apps,x.Mappings,x.Certificate)
  const test=x.Benchmark
  renderTestStats(test)
  $('state').textContent=test.Running?'Benchmarking':$('state').textContent
@@ -97,7 +97,7 @@ function render(x){
  $('stopTest').hidden=!test.Running
  $('results').replaceChildren(...(test.Results||[]).map(msg=>element('p',msg)))
  const source=$('source')
- const folders=apps.flatMap(([id,a])=>Object.keys(a.Roots||{}).map(root=>[id,root]))
+ const folders=Object.entries(x.Mappings||{}).flatMap(([id,roots])=>Object.keys(roots||{}).map(root=>[id,root]))
  const key=JSON.stringify(folders)
  if(source.dataset.key!==key){
   source.dataset.key=key
@@ -123,62 +123,100 @@ function signedIn(ok){
 }
 const clientPanel=$('clientKey')
 const accessLabels={convert:'Scan and transcode',scan:'Scan only',status:'Status only'}
-const appName=id=>({podarr:'PodArr',playarr:'PlayArr'})[id]||id
-let clientSnapshot='',clientSaving=false
-function renderClients(apps){
- const snapshot=JSON.stringify(apps)
+let clientSnapshot='',clientSaving=false,clientID='',draftSecret=''
+function renderClients(apps,mappings,certificate){
+ const snapshot=JSON.stringify([apps,mappings,certificate])
  if(snapshot===clientSnapshot&&$('apps').childElementCount)return
  clientSnapshot=snapshot
  const cards=[]
  for(const [id,a] of apps){
-  if(!a.Paired)continue
   const card=element('button','')
   card.className='clientCard'
-  card.append(element('b',a.Name===id?appName(id):a.Name||appName(id)),element('span','● Configured · '+appName(id)),element('span',accessLabels[a.Access]||accessLabels.convert))
-  card.onclick=()=>editClient([[id,a]],true)
+  const expiry=a.Expires?new Date(a.Expires*1000).toLocaleDateString():''
+  card.append(element('b',a.Name),element('span',a.Expired?'Expired · '+expiry:expiry?'Expires · '+expiry:'No expiration'),element('span',accessLabels[a.Access]))
+  card.onclick=()=>editClient(id,a,mappings,certificate)
   cards.push(card)
  }
- const choices=apps.filter(([,a])=>!a.Paired&&a.Folders)
  const add=element('button','')
  add.className='clientCard addClient'
  add.append(element('b','＋'),element('span','Add client'))
- add.onclick=()=>editClient(choices,false)
+ add.onclick=()=>editClient('',{},mappings,certificate)
  $('apps').replaceChildren(...cards,add)
 }
-function editClient(choices,editing){
- const app=$('clientApp'),name=$('clientName'),access=$('clientAccess')
+function randomHex(bytes){
+ return Array.from(crypto.getRandomValues(new Uint8Array(bytes)),n=>n.toString(16).padStart(2,'0')).join('')
+}
+function editClient(id,a,mappings,certificate){
+ const editing=!!id,name=$('clientName'),access=$('clientAccess'),expiry=$('clientExpiry')
+ clientID=id||'client-'+randomHex(16)
+ draftSecret=editing?'':randomHex(32)
  $('clientError').textContent=''
  $('keyTitle').textContent=editing?'Edit client':'Add client'
  $('cancelKey').textContent='Cancel'
- $('issued').hidden=true
- $('clientForm').hidden=$('saveClient').hidden=!choices.length
- if(!choices.length){
-  $('clientError').textContent='No unused application mappings. Add a mapping under Roots in config.json and restart BrokkrMedia, or edit an existing card.'
-  clientPanel.showModal()
-  return
- }
+ $('issued').hidden=editing
+ $('clientForm').hidden=$('saveClient').hidden=false
  $('keyTools').hidden=!editing
  $('saveClient').textContent=editing?'Save changes':'Create client'
- $('keyHint').textContent=editing?'The key is active. Saving changes keeps the current key. Rotate it to get a new one.':'BrokkrMedia will generate a private key when you create this client.'
- app.replaceChildren(...choices.map(([id])=>new Option(appName(id),id)))
- app.disabled=editing
+ $('keyHint').textContent=editing?'Saving changes keeps your existing key. Rotate it to get a new one.':'Copy the key below. It becomes active only after you create this client.'
+ $('issuedFor').textContent=''
+ $('issuedNote').hidden=true
+ $('copyKey').textContent='Copy key'
+ $('keyValue').value=editing?'':[clientID,certificate,draftSecret].join('.')
+ $('saveClient').disabled=!editing&&!certificate
+ if(!editing&&!certificate)$('clientError').textContent='Server certificate unavailable. Check server.der.'
+ name.value=a.Name||''
+ access.value=a.Access||'convert'
+ const nextYear=new Date()
+ nextYear.setUTCFullYear(nextYear.getUTCFullYear()+1)
+ expiry.value=editing?(a.Expires?new Date(a.Expires*1000).toISOString().slice(0,10):''):nextYear.toISOString().slice(0,10)
+ const initialExpiry=expiry.value
  access.onchange=()=>{$('clientHelp').textContent=({convert:'Check status, inspect media and submit conversion jobs.',scan:'Check status and inspect media without converting files.',status:'Check worker and job status without scanning or converting media.'})[access.value]}
- app.onchange=()=>{
-  const [id,a]=choices[app.selectedIndex]
-  name.value=editing?a.Name||id:appName(id)
-  access.value=a.Access||'convert'
-  access.onchange()
-  $('clientFolders').replaceChildren(...Object.entries(a.Roots||{}).map(([alias,path])=>element('p',alias+' → '+path)))
+ access.onchange()
+ const folders=$('clientFolders')
+ folders.replaceChildren()
+ const grants=new Map()
+ if(editing&&!a.Generic){
+  for(const [alias,path] of Object.entries(a.Roots||{}))folders.append(element('p',alias+' → '+path))
+ }else{
+  const options=new Map()
+  for(const [source,roots] of Object.entries(mappings||{})){
+   for(const [alias,path] of Object.entries(roots||{})){
+    if(!options.has(alias))options.set(alias,[])
+    options.get(alias).push([source,path])
+   }
+  }
+  for(const [alias,choices] of options){
+   const label=element('label',alias),select=document.createElement('select')
+   select.add(new Option('No access',''))
+   for(const [source,path] of choices)select.add(new Option(path+' · '+source,source))
+   select.value=editing?a.Grants?.[alias]||'':choices.some(([s])=>s==='shared')?'shared':''
+   grants.set(alias,select)
+   label.append(select);folders.append(label)
+  }
+  if(!options.size)folders.append(element('p','No media folders configured on this server.'))
  }
- app.onchange()
+ $('folderOptions').open=false
+ const updateCount=()=>{
+  const count=editing&&!a.Generic?Object.keys(a.Roots||{}).length:[...grants.values()].filter(s=>s.value).length
+  $('folderSummary').textContent='Media folders · '+count+' allowed'
+  $('folderHint').hidden=!!count||access.value==='status'
+ }
+ folders.onchange=updateCount
+ const explain=access.onchange
+ access.onchange=()=>{explain();updateCount()}
+ updateCount()
  $('clientForm').onsubmit=e=>{
   e.preventDefault()
   if(!name.value.trim()){$('clientError').textContent='Enter a client name.';return}
-  clientAction(editing?'editClient':'createClient',{Name:name.value.trim(),Access:access.value})
+  const Expires=editing&&expiry.value===initialExpiry?a.Expires:expiry.value?Date.parse(expiry.value+'T23:59:59Z')/1000:0
+  if(Expires&&Expires<=Date.now()/1000){$('clientError').textContent='Select a future expiry date or clear it.';return}
+  const Grants=Object.fromEntries([...grants].filter(([,s])=>s.value).map(([k,s])=>[k,s.value]))
+  clientAction(editing?'editClient':'createClient',{Name:name.value.trim(),Access:access.value,Expires,Grants,Secret:draftSecret})
  }
  $('rotateKey').onclick=()=>{if(confirm('Replace the current key immediately? Unsaved edits will be discarded.'))clientAction('rotateClient')}
  $('removeKey').onclick=()=>{if(confirm('Remove this client and revoke its key? Media folders will stay in place.'))clientAction('revokeClient')}
  clientPanel.showModal()
+ clientPanel.querySelector('.clientBody').scrollTop=0
  name.focus()
 }
 function clientAction(op,fields={}){
@@ -186,7 +224,7 @@ function clientAction(op,fields={}){
  $('clientError').textContent=''
  clientSaving=true
  clientPanel.inert=true
- send(op,{ID:$('clientApp').value,...fields})
+ send(op,{ID:clientID,...fields})
 }
 clientPanel.oncancel=e=>{if(clientSaving)e.preventDefault()}
 $('cancelKey').onclick=()=>clientPanel.close()
@@ -213,7 +251,9 @@ async function send(Op,data={}){
   const x=await r.json()
   if(Op==='createClient'||Op==='rotateClient'){
    $('keyTitle').textContent='Client API key'
-   $('issuedFor').textContent=appName(data.ID)
+   $('issuedFor').textContent=$('clientName').value
+   $('issuedNote').hidden=false
+   draftSecret=''
    $('clientForm').hidden=$('saveClient').hidden=true
    $('issued').hidden=false
    $('cancelKey').textContent='Done'
@@ -351,7 +391,7 @@ $('copyKey').onclick=async()=>{
  catch{$('keyValue').select();$('copyKey').textContent='Copy selected text manually'}
 }
 $('closeKey').onclick=()=>$('clientKey').close()
-$('clientKey').onclose=()=>{$('keyValue').value=''}
+$('clientKey').onclose=()=>{$('keyValue').value='';draftSecret='';clientID=''}
 $('source').onchange=()=>{
  const file=$('source').value.startsWith('[')
  $('fileLabel').hidden=!file

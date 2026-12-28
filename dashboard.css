@@ -88,4 +88,7 @@ body:has(#drawer[open]){overflow:hidden}
 #clientKey input,#clientKey select{margin:0;min-width:0;width:100%}
 #clientFolders p{font-size:14px}
 #keyTools{display:flex;flex-wrap:wrap;gap:8px}
-#keyValue{font-family:monospace}
+#keyValue{display:block;width:100%;padding:10px;font:13px/1.5 monospace;color:inherit;background:#0e1822;border:1px solid #43576b;border-radius:8px;resize:vertical;overflow-wrap:anywhere}
+#folderOptions summary{cursor:pointer;color:var(--cyan)}
+#clientFolders label{margin-top:12px}
+#folderHint{color:#ffd090}

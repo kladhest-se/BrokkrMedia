@@ -156,6 +156,7 @@ func main() {
 		}
 		w.loadClient(app)
 	}
+	check(w.loadGenericClients())
 	cert := tls.Certificate{Certificate: [][]byte{der}, PrivateKey: ed25519.PrivateKey(read("server.key"))}
 	certs := []tls.Certificate{cert}
 	if _, err := os.Stat("web.crt"); !os.IsNotExist(err) {
@@ -194,7 +195,7 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	w.ui.Unlock()
 	auth := r.Header.Get("Authorization")
 	got := sha256.Sum256([]byte(strings.TrimPrefix(auth, "Bearer ")))
-	if !ok || !strings.HasPrefix(auth, "Bearer ") || subtle.ConstantTimeCompare(want[:], got[:]) != 1 {
+	if !ok || profile.expired(time.Now()) || !strings.HasPrefix(auth, "Bearer ") || subtle.ConstantTimeCompare(want[:], got[:]) != 1 {
 		http.Error(out, "Unauthorized", 401)
 		return
 	}
@@ -207,7 +208,7 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 			http.Error(out, "Client permission denied", 403)
 			return
 		}
-		w.capacity(out, r, app)
+		w.capacity(out, r, app, profile)
 		return
 	}
 	var q request
@@ -236,7 +237,7 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		}
 		http.NewResponseController(out).Flush()
 	}
-	q.destination = w.Finished[app]
+	q.destination = w.outputFolder(app, profile)
 	if q.Shared {
 		if !filepath.IsAbs(q.destination) {
 			send(result{State: "Failed", Detail: "No finished directory configured for this client"})
@@ -247,15 +248,15 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 				send(result{State: "Failed", Detail: "Finished folder mapping or permissions failed"})
 				return
 			}
-			send(result{State: "Connected", File: q.Probe, Detail: "Finished folder verified · " + w.capabilities(ctx, app)})
+			send(result{State: "Connected", File: q.Probe, Detail: "Finished folder verified · " + w.capabilities(ctx, w.mediaRoots(app, profile))})
 			return
 		}
 	}
 	if q.Op == "test" {
-		send(result{State: "Connected", Detail: w.capabilities(ctx, app)})
+		send(result{State: "Connected", Detail: w.capabilities(ctx, w.mediaRoots(app, profile))})
 		return
 	}
-	base := w.Roots[app][q.Root]
+	base := w.mediaRoots(app, profile)[q.Root]
 	if !filepath.IsAbs(base) || !filepath.IsLocal(q.Path) || !strings.Contains("|.mp4|.mkv|.webm|.mov|.m4v|", "|"+strings.ToLower(filepath.Ext(q.Path))+"|") || (q.Op != "scan" && q.Op != "convert") {
 		http.Error(out, "Invalid root or file", 403)
 		return
@@ -316,7 +317,7 @@ func deliver(f *os.File, out io.Writer, send func(result), res result) error {
 	}
 	return nil
 }
-func (w *Worker) capabilities(ctx context.Context, app string) string {
+func (w *Worker) capabilities(ctx context.Context, roots map[string]string) string {
 	var a []string
 	b, _ := exec.CommandContext(ctx, mediaTool("ffmpeg"), "-hide_banner", "-encoders").Output()
 	for _, codec := range []string{"libx264", "libx265", "h264_vaapi", "hevc_vaapi", "h264_nvenc", "hevc_nvenc", "aac"} {
@@ -330,7 +331,7 @@ func (w *Worker) capabilities(ctx context.Context, app string) string {
 	if _, e := exec.LookPath(mediaTool("ffprobe")); e != nil {
 		a = append(a, "ffprobe missing")
 	}
-	for k, path := range w.Roots[app] {
+	for k, path := range roots {
 		if st, e := os.Stat(path); e != nil || !st.IsDir() {
 			k += " unavailable"
 		}

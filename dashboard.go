@@ -89,7 +89,7 @@ func (w *Worker) loadDashboard() {
 	d.persist()
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
-	d.encoderInfo = w.capabilities(ctx, "")
+	d.encoderInfo = w.capabilities(ctx, nil)
 }
 func (d *dashboard) persist() {
 	e := d.saveState()
@@ -316,12 +316,15 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
+		Expires                                                                                           *int64
+		Grants                                                                                            map[string]string
+		Secret                                                                                            string
 		Op, ID, Name, Access, Username, Password, NewPassword, Digest, Root, Path, Filter, Search, Period string
 		YouTube                                                                                           bool
 		YouTubeDelay                                                                                      int
 		From, Until, Offset, Parallel                                                                     int
 	}
-	if json.NewDecoder(http.MaxBytesReader(out, r.Body, 2048)).Decode(&input) != nil {
+	if json.NewDecoder(http.MaxBytesReader(out, r.Body, 65536)).Decode(&input) != nil {
 		http.Error(out, "Invalid request", 400)
 		return
 	}
@@ -373,7 +376,8 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 	}
 	if input.Op == "editClient" || input.Op == "createClient" || input.Op == "rotateClient" || input.Op == "revokeClient" {
 		id := input.ID
-		if !validClient(id) || len(w.Roots[id]) == 0 {
+		generic := generatedID.MatchString(id) && w.Roots[id] == nil
+		if !validClient(id) || (!generic && len(w.Roots[id]) == 0) {
 			http.Error(out, "Configure this client’s media folders first", 400)
 			return
 		}
@@ -395,12 +399,48 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 			return
 		}
 		profile := w.profile(id)
-		if input.Op == "editClient" || input.Op == "createClient" && (input.Name != "" || input.Access != "") {
-			profile = clientProfile{strings.TrimSpace(input.Name), input.Access}
-			if !profile.valid() {
-				http.Error(out, "Choose a name and a valid permission level.", 400)
+		if input.Op == "createClient" {
+			profile.Generic = generic
+			profile.Expires = now.AddDate(1, 0, 0).Unix()
+		}
+		if input.Op == "editClient" || input.Op == "createClient" {
+			if generic || input.Op == "editClient" || input.Name != "" || input.Access != "" {
+				profile.Name = strings.TrimSpace(input.Name)
+				profile.Access = input.Access
+			}
+			if input.Expires != nil {
+				profile.Expires = *input.Expires
+			}
+			if !profile.valid() || profile.expired(now) || profile.Expires > 253402300799 {
+				http.Error(out, "Choose a name, privileges and a future expiration.", 400)
 				return
 			}
+			if profile.Generic {
+				for alias, source := range input.Grants {
+					if w.Roots[source][alias] == "" {
+						http.Error(out, "Unknown media folder", 400)
+						return
+					}
+				}
+				profile.Grants = input.Grants
+			}
+		}
+		if generic && input.Op == "createClient" {
+			if !generatedSecret.MatchString(input.Secret) {
+				http.Error(out, "Generate a new API key.", 400)
+				return
+			}
+			if _, err := os.Stat(webKey(id)); !os.IsNotExist(err) {
+				http.Error(out, "Client ID already used.", 409)
+				return
+			}
+			if w.prepareClientFolder(id) != nil {
+				http.Error(out, "Cannot create finished folder", 500)
+				return
+			}
+		}
+		if input.Op == "rotateClient" && profile.expired(now) {
+			profile.Expires = now.AddDate(1, 0, 0).Unix()
 		}
 		if input.Op == "editClient" {
 			if w.storeClient(id, profile, w.keys[id]) != nil {
@@ -413,6 +453,9 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		}
 		cert, e := os.ReadFile("server.der")
 		secret := rand.Text() + rand.Text()
+		if generic && input.Op == "createClient" {
+			secret = input.Secret
+		}
 		hash := sha256.Sum256([]byte(secret))
 		if e != nil || len(cert) == 0 || w.storeClient(id, profile, hash) != nil {
 			http.Error(out, "Cannot save client key", 500)
@@ -562,10 +605,11 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		d.persist()
 	}
 	clients := map[string]any{}
-	for id, roots := range w.Roots {
-		_, paired := w.keys[id]
-		clients[id] = map[string]any{"Name": w.profile(id).Name, "Access": w.profile(id).Access, "Paired": paired, "Folders": len(roots), "Roots": roots, "Finished": w.Finished[id]}
+	for id := range w.keys {
+		p := w.profile(id)
+		clients[id] = map[string]any{"Name": p.Name, "Access": p.Access, "Expires": p.Expires, "Expired": p.expired(now), "Generic": p.Generic, "Grants": p.Grants, "Paired": true, "Roots": w.mediaRoots(id, p), "Finished": w.outputFolder(id, p)}
 	}
+	cert, _ := os.ReadFile("server.der")
 	h.Set("Content-Type", "application/json")
 	view := d.ledger
 	var series []bucket
@@ -589,7 +633,7 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 	selected := w.selected()
 	json.NewEncoder(out).Encode(map[string]any{
 		"Series": series, "Matches": count, "Stats": d.stats, "Benchmark": d.Bench,
-		"Jobs": view, "Clients": clients, "BaseDir": w.BaseDir, "Work": w.WorkDir, "Cards": w.cards,
+		"Jobs": view, "Clients": clients, "Mappings": w.Roots, "Certificate": base64.RawURLEncoding.EncodeToString(cert), "BaseDir": w.BaseDir, "Work": w.WorkDir, "Cards": w.cards,
 		"Selected": selected.Label, "Device": selected.Device, "Mode": selected.Mode,
 		"Encoders": d.encoderInfo, "Time": now.Format("15:04 MST"), "Warning": d.lastError,
 	})
