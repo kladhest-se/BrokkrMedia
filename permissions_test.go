@@ -53,6 +53,10 @@ func TestSharedPermissions(t *testing.T) {
 			t.Fatal(path, st, err)
 		}
 	}
+	t.Setenv("BROKKR_STATE", state)
+	if err := w.loadWorkerID(); err != nil {
+		t.Fatal(err)
+	}
 	if err := w.changeStorage(t.TempDir()); err != nil {
 		t.Fatal(err)
 	}

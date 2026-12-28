@@ -49,7 +49,7 @@ The dashboard shows active and submitted waiting jobs, client folder paths, enco
 
 Use HTTPS delivery by leaving Shared base directory empty in each client. The worker still needs read access to the original files through Roots. For example, a client with media root `/media` sends `tv` and the relative filename for files in `/media/tv`. The worker resolves `tv` under incoming/tv or via Roots.shared.tv.
 
-For shared delivery, mount a dedicated directory outside the media libraries and set `"BaseDir": "/mnt/brokkrmedia"` in config.json. The base must exist. On startup the worker creates `queue` for waiting job records, `working` for temporary files and `finished/<client>` for each configured client. New installations use `/opt/brokkrmedia/data`. Upgrades retain existing paths. Under **Settings → General**, select an existing writable directory while the worker is idle. This immediately overrides BaseDir or legacy WorkDir and Finished settings. The choice persists in `/var/lib/brokkrmedia-ui/data-directory`. Existing files stay in place. Update any client-side shared output mounts to match.
+For shared delivery, mount a dedicated directory outside the media libraries and set `"BaseDir": "/mnt/brokkrmedia"` in config.json. The base must exist. On startup the worker creates a UUID subfolder containing `queue` for waiting job records, `working` for temporary files and `finished/<client>` for each configured client. New installations use `/opt/brokkrmedia/data`. Upgrades retain existing paths. Under **Settings → General**, select an existing writable directory while the worker is idle. This immediately overrides BaseDir or legacy WorkDir and Finished settings. The choice persists in `/var/lib/brokkrmedia-ui/data-directory`. Existing files stay in place. Update any client-side shared output mounts to match.
 
 All clients with scan or conversion privileges can read media in `incoming` and aliases in `Roots.shared`. Keep private files elsewhere. The API does not upload originals. Mount library folders under `incoming` using the names sent by your clients, or configure external sources once in `Roots.shared` and restart. Existing private mappings continue to work for previously authorized keys. To share those libraries with new keys, add their aliases to `Roots.shared`.
 
@@ -62,7 +62,7 @@ RequiresMountsFor=/mnt/brokkrmedia
 ReadWritePaths=/mnt/brokkrmedia
 ```
 
-Give the service user write access to the base. Allow each client to traverse the parent directories and read, create and delete files only in its own finished directory. Check group membership, inherited ACLs and umask. Keep working private. Enter the corresponding base path on the client in Settings → Remote Transcoding. Test and save verifies a temporary marker across both mounts.
+Give the service user write access to the base. Allow each client to traverse the parent directories and read, create and delete files only in its own finished directory. Check group membership, inherited ACLs and umask. Keep working private. Enter the corresponding base path including the worker UUID on the client in Settings → Remote Transcoding. Test and save verifies a temporary marker across both mounts.
 
 BrokkrMedia publishes the verified result by renaming a partial file in the finished folder. The app copies it into a hidden file beside the original, verifies size and SHA-256, then checks the original and commits the import. The finished copy is removed after successful import. Check for retained copies after failed imports or interrupted transfers. Budget space for both copies and the original. Existing downloads are visible in the library while conversion runs.
 
@@ -89,8 +89,8 @@ RequiresMountsFor=/mnt/media_brokkrmedia
 ReadWritePaths=/mnt/media_brokkrmedia
 ```
 
-6. In Settings → General set Data directory to `/mnt/media_brokkrmedia`. For multiple workers choose **Separate folder per worker (UUID)**. Enable File permissions, group `download`, folder `770`, file `660`. This applies to managed client output directories and new shared files. The finished parent gets 750. It leaves original media, existing MP4s, queue records and scratch files alone. Disabling does not undo existing modes. The worker must own the output directories. If the NAS blocks chmod or chgrp, check export identity, ACLs and group membership. A blank group skips chgrp.
-7. In both clients set Shared base directory to `/volume1/media_brokkrmedia` for direct mode. In UUID mode append the UUID shown for that server, then use Test and save. Each client adds its own finished suffix. This tests access in both directions. Original library mounts are still required.
+6. In Settings → General set Data directory to `/mnt/media_brokkrmedia`. The worker creates its UUID directory automatically. Enable File permissions, group `download`, folder `770`, file `660`. This applies to managed client output directories and new shared files. The finished parent gets 750. It leaves original media, existing MP4s, queue records and scratch files alone. Disabling does not undo existing modes. The worker must own the output directories. If the NAS blocks chmod or chgrp, check export identity, ACLs and group membership. A blank group skips chgrp.
+7. In both clients set Shared base directory to `/volume1/media_brokkrmedia` and append the UUID shown for that server, then use Test and save. Each client adds its own finished suffix. This tests access in both directions. Original library mounts are still required.
 
 ### Browse server storage
 
@@ -100,6 +100,6 @@ Open a folder, choose Use this folder, then Save while idle. Browsing does not c
 
 ### Multiple workers on one share
 
-In Settings → General → Data directory, choose the same dedicated share root on each worker and select **Separate folder per worker (UUID)**. Each worker creates its own incoming, queue, working and finished directories under its UUID. The service must have write access to the share root. Give each worker its own local state directory. Back up `/var/lib/brokkrmedia-ui/worker-uuid` and preserve it on upgrades. Never clone the state of a running worker to a second instance.
+In Settings → General → Data directory, choose the same dedicated share root on each worker. Each worker creates its own incoming, queue, working and finished directories under its UUID. The service must have write access to the share root. Give each worker its own local state directory. Back up `/var/lib/brokkrmedia-ui/worker-uuid` and preserve it on upgrades. Never clone the state of a running worker to a second instance.
 
-Direct mode remains the default. Before switching, drain jobs and collect pending results. Existing files stay in place. Move any needed incoming files separately or use external Roots.shared mappings. In every client connection use the client-side path to that worker's UUID folder, e.g. `/volume1/media_brokkrmedia/12345678-1234-4123-8123-123456789abc`. Test and save each connection. UUIDs separate paths. They do not enforce permissions between users sharing the same group.
+Before upgrading from direct storage, drain jobs and collect pending results. Existing files stay in place. Move any needed incoming files separately or use external Roots.shared mappings. In every client connection use the client-side path to that worker's UUID folder, e.g. `/volume1/media_brokkrmedia/12345678-1234-4123-8123-123456789abc`. Test and save each connection. UUIDs separate paths. They do not enforce permissions between users sharing the same group.

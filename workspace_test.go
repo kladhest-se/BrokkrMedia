@@ -36,6 +36,9 @@ func TestGeneralStorage(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(old, "incoming", "keep.mp4"), []byte("original"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err := w.loadWorkerID(); err != nil {
+		t.Fatal(err)
+	}
 	w.storageMu.RLock()
 	err := w.changeStorage(base)
 	w.storageMu.RUnlock()
@@ -55,7 +58,7 @@ func TestGeneralStorage(t *testing.T) {
 	if err := w.changeStorage(base); err != nil {
 		t.Fatal(err)
 	}
-	base, _ = filepath.EvalSymlinks(base)
+	base = w.BaseDir
 	if err := os.Mkdir(filepath.Join(base, "incoming", "tv"), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -73,9 +76,9 @@ func TestGeneralStorage(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	c := Config{BaseDir: old}
+	c := Worker{workerID: w.workerID}
 	if err := c.loadStorage(); err != nil || c.BaseDir != base {
-		t.Fatal(c, err)
+		t.Fatal(c.BaseDir, err)
 	}
 	if b, err := os.ReadFile(filepath.Join(old, "incoming", "keep.mp4")); err != nil || string(b) != "original" {
 		t.Fatal(err)
@@ -98,7 +101,7 @@ func TestWorkersSharingMount(t *testing.T) {
 			t.Fatal("duplicate ID")
 		}
 		w.ui.Permissions = permissions{true, "", "770", "660"}
-		if err := w.configureStorage(share, true); err != nil {
+		if err := w.changeStorage(share); err != nil {
 			t.Fatal(err)
 		}
 		base := filepath.Join(share, w.workerID)
@@ -148,7 +151,50 @@ func TestRejectWorkerSymlink(t *testing.T) {
 	if err := os.Symlink(t.TempDir(), filepath.Join(share, w.workerID)); err != nil {
 		t.Fatal(err)
 	}
-	if w.configureStorage(share, true) == nil {
+	if w.changeStorage(share) == nil {
 		t.Fatal("accepted symlink")
+	}
+}
+
+func TestAutomaticWorkspace(t *testing.T) {
+	for _, layout := range []string{"config", "direct", "uuid"} {
+		t.Run(layout, func(t *testing.T) {
+			t.Setenv("BROKKR_STATE", t.TempDir())
+			share, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := Worker{Config: Config{BaseDir: share}}
+			if err := w.loadWorkerID(); err != nil {
+				t.Fatal(err)
+			}
+			want := filepath.Join(share, w.workerID)
+			if layout != "config" {
+				path := share
+				if layout == "uuid" {
+					path = want
+				}
+				if err := save(storageFile(), []byte(path)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := w.loadStorage(); err != nil {
+				t.Fatal(err)
+			}
+			if w.storageRoot() != share || w.BaseDir != want {
+				t.Fatal(w.BaseDir)
+			}
+			for _, name := range []string{"incoming", "working", "finished", "queue"} {
+				if st, err := os.Stat(filepath.Join(want, name)); err != nil || !st.IsDir() {
+					t.Fatal(name, err)
+				}
+			}
+			if err := w.changeStorage(share); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(filepath.Join(want, w.workerID)); !os.IsNotExist(err) {
+				t.Fatal("nested UUID")
+			}
+		})
 	}
 }

@@ -141,7 +141,7 @@ func main() {
 	var w Worker
 	check(json.Unmarshal(read("config.json"), &w.Config))
 	check(w.loadWorkerID())
-	check(w.Config.loadStorage())
+	check(w.loadStorage())
 	if w.Listen == "" || w.From < 0 || w.Until < 0 || w.From > 23 || w.Until > 23 {
 		log.Fatal("Invalid listen address or schedule")
 	}

@@ -101,8 +101,7 @@
 <div id="folderList"></div>
 <button type="button" id="selectFolder">Use this folder</button>
 </section>
-<label>Storage layout<select id="workerFolder"><option value="direct">Use this directory directly</option><option value="uuid">Separate folder per worker (UUID)</option></select></label>
-<div id="workerPreview" hidden><b>Worker directory</b><div id="workerPath"></div><p>Use this UUID folder as the shared base in each client, using the client’s mount path. Update existing connections after saving.</p></div>
+<div id="workerPreview"><b>Worker directory</b><div id="workerPath"></div><p>BrokkrMedia creates this folder automatically. Use this UUID folder as the shared base in each client, using the client’s mount path. Update existing connections after saving.</p></div>
 <p>Choose an existing directory writable by BrokkrMedia. All clients share the incoming folder. Each client has its own finished folder.</p><p>Save while the queue is empty. Existing files stay in the previous directory.</p></form>
 <form id="ytTiming" hidden><label>Wait between YouTube downloads (seconds)<input id="ytDelay" type="number" min="0" max="3600" required></label><p>Choose 0–3600 seconds. Set 0 to disable the delay. This only applies to repeated YouTube benchmarks.</p></form>
 <form id="limits" hidden><label>Maximum active jobs<select id="parallel"></select></label><p>Jobs share GPU, CPU and storage bandwidth. Lowering the limit lets active jobs finish.</p></form>

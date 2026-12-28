@@ -29,9 +29,12 @@ func (c *Config) prepareStorage() error {
 			}
 		}
 	}
-	if st, err := os.Lstat(base); err == nil && st.Mode()&os.ModeSymlink != 0 {
-		if _, err := uuid.Parse(filepath.Base(base)); err == nil {
-			return fmt.Errorf("worker directory cannot be a symlink")
+	if _, err := uuid.Parse(filepath.Base(base)); err == nil {
+		if err := os.Mkdir(base, 0700); err != nil && !os.IsExist(err) {
+			return err
+		}
+		if st, err := os.Lstat(base); err != nil || !st.IsDir() {
+			return fmt.Errorf("Expected a real worker directory at %s", base)
 		}
 	}
 	c.BaseDir = base
@@ -78,7 +81,8 @@ const defaultDataDir = "/opt/brokkrmedia/data"
 
 func storageFile() string { return filepath.Join(os.Getenv("BROKKR_STATE"), "data-directory") }
 
-func (c *Config) loadStorage() error {
+func (w *Worker) loadStorage() error {
+	c := &w.Config
 	path, err := os.ReadFile(storageFile())
 	if err == nil {
 		c.BaseDir, c.WorkDir, c.Finished = string(path), "", nil
@@ -87,6 +91,17 @@ func (c *Config) loadStorage() error {
 	} else if c.BaseDir == "" && c.WorkDir == "" && len(c.Finished) == 0 {
 		c.BaseDir = defaultDataDir
 	}
+	if c.BaseDir == "" {
+		return c.prepareStorage()
+	} // Legacy explicit WorkDir and Finished.
+	if c.WorkDir != "" || len(c.Finished) != 0 {
+		return fmt.Errorf("BaseDir cannot be combined with WorkDir or Finished")
+	}
+	base, err := w.workspacePath(c.BaseDir)
+	if err != nil {
+		return err
+	}
+	c.BaseDir = base
 	return c.prepareStorage()
 }
 
@@ -114,52 +129,55 @@ func (w *Worker) workerFolder(base string) bool {
 	return w.workerID != "" && filepath.Base(base) == w.workerID
 }
 
+// Older releases persisted either the share root or the full UUID path.
+func (w *Worker) workspacePath(path string) (string, error) {
+	path = filepath.Clean(path)
+	if w.workerFolder(path) {
+		path = filepath.Dir(path)
+	}
+	if w.workerID == "" || !filepath.IsAbs(path) || path == "/" {
+		return "", fmt.Errorf("Choose an absolute path to a dedicated data directory.")
+	}
+	parent, err := filepath.EvalSymlinks(path)
+	if err != nil || parent == "/" {
+		return "", fmt.Errorf("Choose an existing directory accessible to BrokkrMedia.")
+	}
+	if _, err := uuid.Parse(filepath.Base(parent)); err == nil {
+		return "", fmt.Errorf("Choose the share root above the worker UUID directory.")
+	}
+	return filepath.Join(parent, w.workerID), nil
+}
+
+func (w *Worker) storageRoot() string {
+	if w.workerFolder(w.BaseDir) {
+		return filepath.Dir(w.BaseDir)
+	}
+	return w.BaseDir
+}
+
 // The dashboard lock protects settings and benchmark starts. Never wait for
 // API streams here, since they also acquire the dashboard lock for progress.
 func (w *Worker) changeStorage(path string) error {
-	return w.configureStorage(path, false)
-}
-
-func (w *Worker) configureStorage(path string, isolated bool) error {
 	d := &w.ui
 	if len(d.Running) > 0 || len(d.Queue) > 0 || d.Bench.Running || !w.storageMu.TryLock() {
 		return fmt.Errorf("Wait for jobs and benchmarks to finish, then try again.")
 	}
 	defer w.storageMu.Unlock()
-	if !filepath.IsAbs(path) || filepath.Clean(path) == "/" {
-		return fmt.Errorf("Choose an absolute path to a dedicated data directory.")
-	}
-	base, err := filepath.EvalSymlinks(path)
-	if err != nil || base == "/" {
-		return fmt.Errorf("Choose an existing directory accessible to BrokkrMedia.")
-	}
-	parent := base
-	if isolated {
-		if w.workerID == "" || w.workerFolder(base) {
-			return fmt.Errorf("Select the share root above the worker UUID folder.")
-		}
-		base = filepath.Join(parent, w.workerID)
+	base, err := w.workspacePath(path)
+	if err != nil {
+		return err
 	}
 	if w.BaseDir != "" {
 		old, err := filepath.EvalSymlinks(w.BaseDir)
 		if err != nil {
 			return err
 		}
-		switching := isolated && old == parent || !isolated && w.workerFolder(old) && filepath.Dir(old) == base
-		if old != base && !switching {
+		if old != base && old != filepath.Dir(base) {
 			rel, _ := filepath.Rel(old, base)
 			rev, _ := filepath.Rel(base, old)
 			if filepath.IsLocal(rel) || filepath.IsLocal(rev) {
 				return fmt.Errorf("Choose a directory separate from the current workspace.")
 			}
-		}
-	}
-	if isolated {
-		if err := os.Mkdir(base, 0700); err != nil && !os.IsExist(err) {
-			return err
-		}
-		if st, err := os.Lstat(base); err != nil || !st.IsDir() {
-			return fmt.Errorf("Expected a real worker directory at %s", base)
 		}
 	}
 	cfg := Config{BaseDir: base, Roots: w.Roots}
