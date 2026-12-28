@@ -228,7 +228,7 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 			return errors.New("Cannot sync verified MP4")
 		}
 		if q.Shared {
-			return publish(ctx, output, q.destination, send, res)
+			return w.publish(ctx, output, q.destination, send, res)
 		}
 		path := filepath.Join(q.destination, filepath.Base(name))
 		if err := os.Link(name, path); err != nil {
@@ -238,7 +238,7 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 		os.Remove(name)
 	}
 	if q.Shared {
-		return publish(ctx, output, q.destination, send, res)
+		return w.publish(ctx, output, q.destination, send, res)
 	}
 	return deliver(output, out, send, res)
 }

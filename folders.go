@@ -50,7 +50,7 @@ func (c cancellable) Read(b []byte) (int, error) {
 	}
 	return c.r.Read(b)
 }
-func publish(ctx context.Context, src *os.File, dir string, send func(result), res result) error {
+func (w *Worker) publish(ctx context.Context, src *os.File, dir string, send func(result), res result) error {
 	failed := errors.New("Cannot publish verified MP4 to finished folder")
 	root, e := os.OpenRoot(dir)
 	if e != nil {
@@ -69,7 +69,17 @@ func publish(ctx context.Context, src *os.File, dir string, send func(result), r
 	if e == nil {
 		e = f.Sync()
 	}
-	if f.Close() != nil || e != nil || n == 0 || ctx.Err() != nil || root.Chmod(tmp, 0640) != nil || root.Rename(tmp, name) != nil {
+	if e == nil {
+		gid, _, mode, err := w.ui.Permissions.resolve()
+		if err == nil {
+			err = setMode(f, gid, mode)
+		}
+		if err != nil {
+			f.Close()
+			return err
+		}
+	}
+	if f.Close() != nil || e != nil || n == 0 || ctx.Err() != nil || root.Rename(tmp, name) != nil {
 		return failed
 	}
 	res.State = "Ready"

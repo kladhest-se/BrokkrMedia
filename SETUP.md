@@ -65,3 +65,36 @@ ReadWritePaths=/mnt/brokkrmedia
 Give the service user write access to the base. Allow each client to traverse the parent directories and read, create and delete files only in its own finished directory. Check group membership, inherited ACLs and umask. Keep working private. Enter the corresponding base path on the client in Settings → Remote Transcoding. Test and save verifies a temporary marker across both mounts.
 
 BrokkrMedia publishes the verified result by renaming a partial file in the finished folder. The app copies it into a hidden file beside the original, verifies size and SHA-256, then checks the original and commits the import. The finished copy is removed after successful import. Check for retained copies after failed imports or interrupted transfers. Budget space for both copies and the original. Existing downloads are visible in the library while conversion runs.
+
+### Synology shared output with NFS
+
+Example for a separate Linux worker and local DSM packages. Use a dedicated group if other members of `download` should not be able to read, replace or delete every client's finished videos. These settings are optional for HTTPS delivery.
+
+1. In DSM, check the package service accounts for PlayArr and PodArr. Give them traversal of the share and read/write access to their own finished folders, either directly or via a trusted group. Check inherited permissions and explicit denies. Avoid recursive permission changes. With AUTH_SYS, compare the numeric group ID from `getent group download` on both hosts. Check the service UID with `id brokkrmedia` on Linux. Use a unique worker UID that doesn't collide with another NAS user.
+2. In DSM Control Panel → Shared Folder → media_brokkrmedia → Edit → NFS Permissions, allow read/write from the worker IP only. Keep the worker's non-root identity. Do not map all users to admin. Use the export path shown by DSM.
+3. On Linux, create a matching local group if necessary, replacing GID with the NAS group number. Run `sudo groupadd -g GID download` only if both the name and number are free. Run `sudo usermod -aG download brokkrmedia`. Mount the share at an empty mount point, for example `/mnt/media_brokkrmedia`. Add a persistent mount to /etc/fstab, substituting the NAS address, then mount it and check with findmnt.
+
+```fstab
+NAS_IP:/volume1/media_brokkrmedia /mnt/media_brokkrmedia nfs rw,_netdev,nosuid,nodev,noexec 0 0
+```
+
+4. Use a dedicated new subdirectory called `worker` so the share root and DSM metadata stay untouched. On the NAS create it as the Linux worker UID and matching group GID, replacing the numbers below. Skip these commands if it exists. Confirm DSM ACLs allow the worker to create directories and set permissions. The parent share must allow traversal.
+
+```sh
+cd /volume1/media_brokkrmedia &&
+sudo mkdir worker &&
+sudo chown WORKER_UID:DOWNLOAD_GID worker &&
+sudo chmod 0750 worker
+```
+
+5. On the worker use `sudo systemctl edit brokkrmedia` and save this override. Restart with `sudo systemctl restart brokkrmedia` after the mount is present.
+
+```ini
+[Unit]
+RequiresMountsFor=/mnt/media_brokkrmedia
+[Service]
+ReadWritePaths=/mnt/media_brokkrmedia/worker
+```
+
+6. In Settings → General set Data directory to `/mnt/media_brokkrmedia/worker`. Enable File permissions, group `download`, folder `770`, file `660`. This applies to managed client output directories and new shared files. The finished parent gets 750. It leaves original media, existing MP4s, queue records and scratch files alone. Disabling does not undo existing modes. The worker must own the output directories. If the NAS blocks chmod or chgrp, check export identity, ACLs and group membership. A blank group skips chgrp.
+7. In both clients set Shared base directory to `/volume1/media_brokkrmedia/worker` and use Test and save. Each client adds its own finished suffix. This tests access in both directions. Original library mounts are still required.

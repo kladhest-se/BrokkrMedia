@@ -159,6 +159,12 @@ func main() {
 		w.loadClient(app)
 	}
 	check(w.loadGenericClients())
+	if err := w.applyFolders(w.ui.Permissions, w.BaseDir); err != nil {
+		log.Printf("Check shared output permissions: %v", err)
+		w.ui.Lock()
+		w.ui.lastError = "Check shared output permissions: " + err.Error()
+		w.ui.Unlock()
+	}
 	cert := tls.Certificate{Certificate: [][]byte{der}, PrivateKey: ed25519.PrivateKey(read("server.key"))}
 	certs := []tls.Certificate{cert}
 	if _, err := os.Stat("web.crt"); !os.IsNotExist(err) {

@@ -48,6 +48,8 @@ function render(x){
  const running=Object.values(q.Running||{})
  $('state').textContent=paused?'Paused':running.length?running.length+' / '+q.Parallel+' running':'Idle'
  settings=q
+ const perms=q.Permissions
+ $('permissionSummary').textContent=perms?.Enabled?[perms.Group||'Keep group','Folders '+perms.FolderMode,'Files '+perms.FileMode].join(' · '):'Disabled'
  settings.base=x.BaseDir||''
  $('storageSummary').textContent=settings.base||'Individual paths'
  settings.cards=x.Cards||[]
@@ -272,8 +274,8 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
 })
 $('login').onsubmit=e=>{e.preventDefault();send('login',{Username:$('username').value,Password:$('password').value});$('password').value=''}
 const drawer=$('drawer')
-const editorOps=['storage','youtubeDelay','accelerator','parallel','schedule','enableLogin','disableLogin','changePassword']
-const titles={storageForm:'Data directory',ytTiming:'YouTube benchmark delay',deviceForm:'Transcoding device',limits:'Parallel jobs',schedule:'Conversion hours',access:'Dashboard sign-in',changePassword:'Change password'}
+const editorOps=['permissions','storage','youtubeDelay','accelerator','parallel','schedule','enableLogin','disableLogin','changePassword']
+const titles={permissionForm:'File permissions',storageForm:'Data directory',ytTiming:'YouTube benchmark delay',deviceForm:'Transcoding device',limits:'Parallel jobs',schedule:'Conversion hours',access:'Dashboard sign-in',changePassword:'Change password'}
 const tabs=[...document.querySelectorAll('#settings .subtabs button')]
 tabs.forEach((tab,i)=>{
  tab.onclick=()=>{
@@ -310,6 +312,12 @@ document.querySelectorAll('[data-edit]').forEach(button=>button.onclick=()=>{
   }))
   $('gpuChoice').value=settings.cards.some(a=>a.Available&&a.ID===settings.Accelerator)?settings.Accelerator:'cpu'
  }
+ const perms=settings.Permissions||{}
+ $('setPermissions').value=perms.Enabled?'on':'off'
+ $('mediaGroup').value=perms.Group||''
+ $('folderMode').value=perms.FolderMode||'770'
+ $('fileMode').value=perms.FileMode||'660'
+ $('setPermissions').onchange()
  $('dataDirectory').value=settings.base||'/opt/brokkrmedia/data'
  $('ytDelay').value=settings.YouTubeDelay??120
  $('parallel').value=settings.Parallel||1
@@ -334,6 +342,13 @@ function saveSetting(op,data){
  $('drawerError').textContent=''
  saving(true)
  send(op,data)
+}
+$('setPermissions').onchange=()=>{
+ for(const id of ['mediaGroup','folderMode','fileMode'])$(id).disabled=$('setPermissions').value==='off'
+}
+$('permissionForm').onsubmit=e=>{
+ e.preventDefault()
+ saveSetting('permissions',{Permissions:{Enabled:$('setPermissions').value==='on',Group:$('mediaGroup').value.trim(),FolderMode:$('folderMode').value,FileMode:$('fileMode').value}})
 }
 $('storageForm').onsubmit=e=>{e.preventDefault();saveSetting('storage',{Path:$('dataDirectory').value.trim()})}
 $('schedule').onsubmit=e=>{e.preventDefault();saveSetting('schedule',{From:+$('from').value,Until:+$('until').value})}

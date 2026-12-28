@@ -133,6 +133,9 @@ func (w *Worker) changeStorage(path string) error {
 			return err
 		}
 	}
+	if err := w.applyFolders(d.Permissions, base); err != nil {
+		return err
+	}
 	if err := save(storageFile(), []byte(base)); err != nil {
 		return fmt.Errorf("Cannot save data directory.")
 	}

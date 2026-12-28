@@ -35,6 +35,7 @@ type entry struct {
 	Seen, Started, Finished, Size, Output int64
 }
 type ledger struct {
+	Permissions    permissions
 	YouTubeDelay   *int
 	Accelerator    string
 	OpenAccess     bool
@@ -316,6 +317,7 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
+		Permissions                                                                                       permissions
 		Expires                                                                                           *int64
 		Secret                                                                                            string
 		Op, ID, Name, Access, Username, Password, NewPassword, Digest, Root, Path, Filter, Search, Period string
@@ -429,6 +431,10 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 				http.Error(out, "Cannot create finished folder", 500)
 				return
 			}
+			if err := d.Permissions.folders(w.BaseDir, []string{id}); err != nil {
+				http.Error(out, err.Error(), 500)
+				return
+			}
 		}
 		if input.Op == "rotateClient" && profile.expired(now) {
 			profile.Expires = now.AddDate(1, 0, 0).Unix()
@@ -509,6 +515,11 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		if d.saveState() != nil {
 			d.Accelerator = old
 			http.Error(out, "Cannot save encoder choice.", 500)
+			return
+		}
+	} else if input.Op == "permissions" {
+		if err := w.changePermissions(input.Permissions); err != nil {
+			http.Error(out, err.Error(), 400)
 			return
 		}
 	} else if input.Op == "storage" {
