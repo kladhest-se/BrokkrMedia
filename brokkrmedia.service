@@ -13,7 +13,7 @@ StateDirectoryMode=0700
 Environment=BROKKR_STATE=/var/lib/brokkrmedia-ui
 CacheDirectory=brokkrmedia
 CacheDirectoryMode=0700
-ExecStart=/usr/local/lib/brokkrmedia/brokkrmedia
+ExecStart=/opt/brokkrmedia/bin/brokkrmedia
 Restart=on-failure
 RestartSec=10
 Nice=10

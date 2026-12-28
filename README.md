@@ -9,11 +9,14 @@ Manage submitted jobs, history and conversion hours in the password-protected HT
 Use an x86-64 Linux host with systemd, Git, OpenSSL, Go, FFmpeg and ffprobe. On openSUSE Leap 16.1, install the build tools with `sudo zypper install git openssl go1.26`. Go can download the toolchain required by [go.mod](go.mod) on the first build.
 
 ```sh
-git clone https://github.com/kladhest-se/BrokkrMedia.git
-cd BrokkrMedia
-GOTOOLCHAIN=auto CGO_ENABLED=0 go build -trimpath -o brokkrmedia .
+sudo mkdir -p /opt/brokkrmedia
+sudo git clone https://github.com/kladhest-se/BrokkrMedia.git /opt/brokkrmedia/src
+cd /opt/brokkrmedia/src
+sudo env GOTOOLCHAIN=auto CGO_ENABLED=0 go build -trimpath -o brokkrmedia .
 sudo ./install.sh
 ```
+
+The worker and control tool install in `/opt/brokkrmedia/bin` alongside any existing FFmpeg binaries. The installer keeps configuration and keys in `/var/lib/brokkrmedia` and links `/usr/local/sbin/brokkrmediactl` to the new tool.
 
 Save the dashboard password and certificate fingerprint printed during installation.
 
@@ -35,11 +38,12 @@ Open `https://192.168.1.20:8790/` using your host’s address. Verify the self-s
 
 ## Update from the checkout
 
-Wait until the queue is idle. From the repository directory, run the following to keep your configuration and pairings.
+Wait until the queue is idle. If your existing checkout is elsewhere, substitute its path below. Run the following to keep your configuration and pairings.
 
 ```sh
-git pull --ff-only &&
-GOTOOLCHAIN=auto CGO_ENABLED=0 go build -trimpath -o brokkrmedia . &&
+cd /opt/brokkrmedia/src &&
+sudo git pull --ff-only &&
+sudo env GOTOOLCHAIN=auto CGO_ENABLED=0 go build -trimpath -o brokkrmedia . &&
 sudo ./install.sh &&
 sudo systemctl restart brokkrmedia
 ```

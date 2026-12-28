@@ -3,7 +3,7 @@ set -eu
 cd /var/lib/brokkrmedia
 case "${1:-}" in
  admin)
-  /usr/local/lib/brokkrmedia/brokkrmedia admin
+  /opt/brokkrmedia/bin/brokkrmedia admin
   chgrp brokkrmedia admin.digest
   chmod 0640 admin.digest
   systemctl try-restart brokkrmedia
@@ -20,7 +20,7 @@ case "${1:-}" in
   ;;
  pair|revoke)
   test -n "${2:-}" || exit 1
-  /usr/local/lib/brokkrmedia/brokkrmedia "$1" "$2"
+  /opt/brokkrmedia/bin/brokkrmedia "$1" "$2"
   rm -f "/var/lib/brokkrmedia-ui/web-$2.hash"
   if [ "$1" = pair ];then chgrp brokkrmedia "$2.hash";chmod 0640 "$2.hash";fi
   systemctl try-restart brokkrmedia

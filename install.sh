@@ -18,8 +18,11 @@ getent group brokkrmedia >/dev/null || groupadd --system brokkrmedia
 id brokkrmedia >/dev/null 2>&1 || useradd --system -g brokkrmedia -d /var/lib/brokkrmedia -s /usr/sbin/nologin brokkrmedia
 if getent group render >/dev/null; then usermod -aG render brokkrmedia;fi
 install -d -m 0750 -o root -g brokkrmedia /var/lib/brokkrmedia
-install -D -m 0755 brokkrmedia /usr/local/lib/brokkrmedia/brokkrmedia
-install -D -m 0755 brokkrmediactl /usr/local/sbin/brokkrmediactl
+install -D -m 0755 brokkrmedia /opt/brokkrmedia/bin/brokkrmedia
+install -D -m 0755 brokkrmediactl /opt/brokkrmedia/bin/brokkrmediactl
+# Keep the existing command available on the administrator's PATH.
+mkdir -p /usr/local/sbin
+ln -sfnT /opt/brokkrmedia/bin/brokkrmediactl /usr/local/sbin/brokkrmediactl
 install -m 0644 brokkrmedia.service /etc/systemd/system/
 if [ "${1:-}" = --migrate ]; then
  for f in "$old"/server.key "$old"/server.der "$old"/*.hash "$old"/config.json; do
@@ -31,18 +34,18 @@ elif [ ! -e /var/lib/brokkrmedia/config.json ]; then
 fi
 cd /var/lib/brokkrmedia
 if [ ! -e server.key ];then
- /usr/local/lib/brokkrmedia/brokkrmedia init
+ /opt/brokkrmedia/bin/brokkrmedia init
  chgrp brokkrmedia server.key server.der
  chmod 0640 server.key server.der
 fi
 if [ ! -e admin.digest ]; then
  echo "Save this private dashboard password now"
- /usr/local/lib/brokkrmedia/brokkrmedia admin
+ /opt/brokkrmedia/bin/brokkrmedia admin
  chgrp brokkrmedia admin.digest
  chmod 0640 admin.digest
 fi
 if [ ! -e web.crt ] && [ ! -e web.key ]; then
- /usr/local/lib/brokkrmedia/brokkrmedia webcert
+ /opt/brokkrmedia/bin/brokkrmedia webcert
  chgrp brokkrmedia web.crt web.key
  chmod 0640 web.crt web.key
 fi
