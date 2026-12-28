@@ -106,3 +106,11 @@ body:has(#drawer[open]){overflow:hidden}
 #toasts{position:fixed;right:20px;bottom:20px;z-index:1000;display:grid;gap:10px;width:min(410px,calc(100vw - 40px));pointer-events:none}
 .toast{padding:16px 18px;background:#1a3040;color:#eff5fa;border:1px solid #396274;border-left:4px solid var(--cyan);border-radius:10px;box-shadow:0 6px 24px #0006}
 .toast.warning{border-left-color:#ffd090}
+.logFilters{display:flex;flex-wrap:wrap;gap:14px}
+.logFilters label{display:grid;gap:6px;max-width:100%}
+.logFilters select{min-width:0;max-width:100%}
+#events .row{justify-content:flex-start;padding:12px 16px;margin:6px 0;overflow-wrap:anywhere}
+#events small{min-width:62px;color:var(--cyan)}
+#events [data-level=WARN] small{color:#ffd185}
+#events [data-level=ERROR] small{color:#ffa7a0}
+#events span{display:block;font-size:14px}

@@ -41,7 +41,36 @@ function jobs(target,items,empty,history=false){
   list.append(row)
  }
 }
+let recentEvents=[],eventSnapshot=''
+function showEvents(){
+ const level=$('severity').value,client=$('logClient').value
+ const rows=recentEvents.filter(e=>(!level||level===e.Level)&&(!client||client===e.Client))
+ const snapshot=JSON.stringify(rows)
+ if(snapshot===eventSnapshot)return
+ eventSnapshot=snapshot
+ $('events').replaceChildren(...rows.map(e=>{
+  const row=line(e.Message,[new Date(e.At*1000).toLocaleString(),e.Name,e.IP,e.Job&&'Job '+e.Job].filter(Boolean).join(' · '))
+  row.prepend(element('small',e.Level))
+  row.dataset.level=e.Level
+  return row
+ }))
+ if(!rows.length)$('events').append(line(recentEvents.length?'No matching events':'No events yet',''))
+}
+$('severity').onchange=$('logClient').onchange=showEvents
 function render(x){
+ if(x.Events){
+  recentEvents=x.Events
+  const select=$('logClient'),current=select.value
+  const names=new Map(recentEvents.filter(e=>e.Client).map(e=>[e.Client,e.Name]))
+  for(const [id,a] of Object.entries(x.Clients))names.set(id,a.Name)
+  const options=JSON.stringify([...names])
+  if(select.dataset.options!==options){
+   select.dataset.options=options
+   select.replaceChildren(new Option('All clients',''),...[...names].map(([id,name])=>new Option(name,id)))
+   select.value=names.has(current)?current:''
+  }
+  showEvents()
+ }
  const q=x.Jobs,apps=Object.entries(x.Clients)
  paused=q.Paused
  $('notice').textContent=x.Warning
@@ -139,6 +168,7 @@ function renderClients(apps,certificate){
   card.className='clientCard'
   const expiry=a.Expires?new Date(a.Expires*1000).toLocaleDateString():''
   card.append(element('b',a.Name),element('span',a.Expired?'Expired · '+expiry:expiry?'Expires · '+expiry:'No expiration'),element('span',accessLabels[a.Access]))
+  card.append(element('span','Last connected · '+(a.LastConnected?new Date(a.LastConnected*1000).toLocaleString():'No activity since startup')))
   card.onclick=()=>editClient(id,a,certificate)
   cards.push(card)
  }
@@ -244,7 +274,7 @@ async function send(Op,data={}){
   const browsing=!$('jobs').hidden&&!['Pending','Working'].includes(filter)
   const Filter=browsing?filter:''
   const Period=!$('history').hidden&&Date.now()-chartTime>60000?period:''
-  const r=await fetch('/admin',{method:'POST',headers:{'Content-Type':'application/json','X-Brokkr':'1'},body:JSON.stringify({Op,Offset:browsing?offset:0,Filter,Search:browsing?$('findJob').value.trim():'',Period,...data}),signal:AbortSignal.timeout(10000)})
+  const r=await fetch('/admin',{method:'POST',headers:{'Content-Type':'application/json','X-Brokkr':'1'},body:JSON.stringify({Op,IncludeLogs:!$('logs').hidden,Offset:browsing?offset:0,Filter,Search:browsing?$('findJob').value.trim():'',Period,...data}),signal:AbortSignal.timeout(10000)})
   if(r.status===401||r.status===204){
    signedIn(false)
    $('error').textContent=Op==='login'?'Invalid username or password.':''
@@ -305,7 +335,7 @@ $('findJob').oninput=()=>{clearTimeout(findTimer);offset=0;findTimer=setTimeout(
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('selected',x===b))
  document.querySelectorAll('section').forEach(x=>x.hidden=x.id!==b.dataset.page)
- if(b.dataset.page==='history'||b.dataset.page==='jobs')refresh()
+ if(b.dataset.page==='logs'||b.dataset.page==='history'||b.dataset.page==='jobs')refresh()
 })
 $('login').onsubmit=e=>{e.preventDefault();send('login',{Username:$('username').value,Password:$('password').value});$('password').value=''}
 const drawer=$('drawer')

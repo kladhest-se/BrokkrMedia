@@ -320,6 +320,7 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		Permissions                                                                                       permissions
 		Expires                                                                                           *int64
 		Secret                                                                                            string
+		IncludeLogs                                                                                       bool
 		Op, ID, Name, Access, Username, Password, NewPassword, Digest, Root, Path, Filter, Search, Period string
 		YouTube                                                                                           bool
 		YouTubeDelay                                                                                      int
@@ -629,10 +630,11 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		}
 		d.persist()
 	}
+	last, events := w.events.snapshot(input.IncludeLogs)
 	clients := map[string]any{}
 	for id := range w.keys {
 		p := w.profile(id)
-		clients[id] = map[string]any{"CanReveal": len(p.SealedSecret) > 0, "Name": p.Name, "Access": p.Access, "Expires": p.Expires, "Expired": p.expired(now), "Generic": p.Generic, "Paired": true, "Roots": w.mediaRoots(id, p), "Finished": w.outputFolder(id, p)}
+		clients[id] = map[string]any{"LastConnected": last[id], "CanReveal": len(p.SealedSecret) > 0, "Name": p.Name, "Access": p.Access, "Expires": p.Expires, "Expired": p.expired(now), "Generic": p.Generic, "Paired": true, "Roots": w.mediaRoots(id, p), "Finished": w.outputFolder(id, p)}
 	}
 	cert, _ := os.ReadFile("server.der")
 	h.Set("Content-Type", "application/json")
@@ -657,7 +659,7 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 	}
 	selected := w.selected()
 	json.NewEncoder(out).Encode(map[string]any{
-		"Series": series, "Matches": count, "Stats": d.stats, "Benchmark": d.Bench,
+		"Events": events, "Series": series, "Matches": count, "Stats": d.stats, "Benchmark": d.Bench,
 		"Jobs": view, "Clients": clients, "Mappings": w.Roots, "Certificate": base64.RawURLEncoding.EncodeToString(cert), "WorkerID": w.workerID, "StorageRoot": w.storageRoot(), "BaseDir": w.BaseDir, "Work": w.WorkDir, "Cards": w.cards,
 		"Selected": selected.Label, "Device": selected.Device, "Mode": selected.Mode,
 		"Encoders": d.encoderInfo, "Time": now.Format("15:04 MST"), "Warning": d.lastError,

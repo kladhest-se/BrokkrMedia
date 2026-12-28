@@ -38,6 +38,7 @@ type Config struct {
 	Device      string
 }
 type Worker struct {
+	events    eventLog
 	storageMu sync.RWMutex
 	workerID  string
 	profiles  map[string]clientProfile
@@ -47,6 +48,7 @@ type Worker struct {
 	cards []accelerator
 }
 type request struct {
+	events         *jobEvents
 	Shared         bool
 	Probe          string
 	destination    string
@@ -208,8 +210,13 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	auth := r.Header.Get("Authorization")
 	got := sha256.Sum256([]byte(strings.TrimPrefix(auth, "Bearer ")))
 	if !ok || profile.expired(time.Now()) || !strings.HasPrefix(auth, "Bearer ") || subtle.ConstantTimeCompare(want[:], got[:]) != 1 {
+		w.events.record(event{Level: "WARN", Message: "Authentication failed", IP: peer(r)})
 		http.Error(out, "Unauthorized", 401)
 		return
+	}
+	events := &jobEvents{log: &w.events, base: event{Client: app, Name: profile.Name, IP: peer(r)}}
+	if w.events.connected(app) || r.URL.Path == "/v1/job" {
+		events.write("INFO", "Client authenticated")
 	}
 	if strings.HasPrefix(r.URL.Path, "/v1/jobs/") {
 		w.jobStatus(out, r, app)
@@ -217,6 +224,7 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/v1/status" {
 		if !profile.permits(r.URL.Query().Get("op")) {
+			events.write("WARN", "Client permission denied")
 			http.Error(out, "Client permission denied", 403)
 			return
 		}
@@ -229,6 +237,7 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !profile.permits(q.Op) {
+		events.write("WARN", "Client permission denied")
 		http.Error(out, "Client permission denied", 403)
 		return
 	}
@@ -238,6 +247,24 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	var id string
 	send := func(x result) {
 		x.JobID = id
+		switch x.State {
+		case "Connected":
+			events.write("INFO", "Connection test successful")
+		case "Failed":
+			if q.Op == "test" {
+				events.write("ERROR", "Connection test failed · Check shared folder mapping and permissions")
+			} else {
+				events.write("ERROR", "Job failed")
+			}
+		case "Cancelled":
+			events.write("WARN", "Job cancelled")
+		case "Skipped":
+			events.write("INFO", "Job skipped")
+		case "Eligible":
+			events.write("INFO", "Scan completed")
+		case "Waiting":
+			events.write("INFO", "Job waiting")
+		}
 		if x.State == "Ready" {
 			x.Percent = 100
 		}
@@ -260,6 +287,7 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 				send(result{State: "Failed", Detail: "Finished folder mapping or permissions failed"})
 				return
 			}
+			events.write("INFO", "Shared storage verified")
 			send(result{State: "Connected", File: q.Probe, Detail: "Finished folder verified · " + w.capabilities(ctx, w.mediaRoots(app, profile))})
 			return
 		}
@@ -270,11 +298,15 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	}
 	base := w.mediaRoots(app, profile)[q.Root]
 	if !filepath.IsAbs(base) || !filepath.IsLocal(q.Path) || !strings.Contains("|.mp4|.mkv|.webm|.mov|.m4v|", "|"+strings.ToLower(filepath.Ext(q.Path))+"|") || (q.Op != "scan" && q.Op != "convert") {
+		events.write("WARN", "Job rejected · Invalid media root or file")
 		http.Error(out, "Invalid root or file", 403)
 		return
 	}
 	q.noQueue = r.Header.Get("X-Brokkr-Queue") == "skip"
 	id = jobKey(app, q)
+	events.base.Job = id[:12]
+	events.write("INFO", "Job received · "+q.Op)
+	q.events = events
 	out.Header().Set("X-Brokkr-Job-ID", id)
 	job, wait := w.ui.begin(app, q, cancel, q.Op != "convert" || w.allowed())
 	if job == nil {

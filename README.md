@@ -97,3 +97,7 @@ Open **Clients → Add client**, enter a name and choose privileges. The key is 
 Creating a client closes the drawer and copies the key when the browser permits clipboard access. Check the toast for the result. Reopen the client and choose **Show key** to reveal it on demand. Older keys remain valid but must be rotated once to enable reveal. Update the connecting application after rotation.
 
 With sign-in disabled anyone who can reach the dashboard can reveal saved keys. Restrict dashboard access accordingly. The local service state stores encrypted secrets in client records and the wrapping key in `client-secrets.key`. Protect backups of both as credentials. Losing the wrapping key prevents reveal but does not stop authentication with existing keys.
+
+### Connection and job logs
+
+Open **Logs** to filter the latest 250 events by severity and client. **Clients → Last connected** shows the most recent authenticated API request, including background status checks. Both views reset on service restart. Follow the service journal with `journalctl -fu brokkrmedia` for live messages. Repeated status polls update the timestamp silently until five minutes of inactivity. **Test and save** logs a successful connection test and, when shared delivery is configured, a storage check. A test does not enqueue a conversion.

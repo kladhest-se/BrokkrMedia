@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type stream struct {
@@ -195,14 +196,20 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 	name := tmp.Name()
 	tmp.Close()
 	defer os.Remove(name)
+	started := time.Now()
 	target := w.target()
 	hw := target.hardware(args)
 	if hw != nil && target.Mode != "cpu" {
+		q.events.encoding(hw)
 		e = w.encode(ctx, f, name, hw, target, src.duration(), send)
 	} else {
 		hw = nil
 	}
 	if hw == nil || e != nil && target.Mode != "vaapi" && target.Mode != "nvenc" && ctx.Err() == nil {
+		if hw != nil {
+			q.events.write("WARN", "Hardware encoding failed · Retrying on CPU")
+		}
+		q.events.encoding(args)
 		e = w.encode(ctx, f, name, args, accelerator{Mode: "cpu"}, src.duration(), send)
 	}
 	if e != nil {
@@ -219,8 +226,16 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 	if e != nil || v.Width != sv.Width || v.Height != sv.Height || v.Codec != "hevc" && v.Codec != "h264" || v.Codec == "hevc" && v.Tag != "hvc1" || sa.Codec != "" && a.Codec != "aac" || dst.duration() <= 0 || math.Abs(dst.duration()-src.duration()) > 2 {
 		return errors.New("Output verification failed")
 	}
+	q.events.write("INFO", "Transcoding completed duration="+time.Since(started).Round(time.Millisecond).String())
 	output.Seek(0, 0)
 	res.Detail = fmt.Sprintf("%dp · %s · %s", v.Height, v.Codec, a.Codec)
+	publish := func() error {
+		err := w.publish(ctx, output, q.destination, send, res)
+		if err == nil {
+			q.events.write("INFO", "Output delivered via shared storage")
+		}
+		return err
+	}
 	// Both delivery modes use the instance workspace. Keep verified output
 	// private until the client has a complete file to read.
 	if w.BaseDir != "" && q.destination != "" {
@@ -228,7 +243,7 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 			return errors.New("Cannot sync verified MP4")
 		}
 		if q.Shared {
-			return w.publish(ctx, output, q.destination, send, res)
+			return publish()
 		}
 		path := filepath.Join(q.destination, filepath.Base(name))
 		if err := os.Link(name, path); err != nil {
@@ -238,7 +253,11 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 		os.Remove(name)
 	}
 	if q.Shared {
-		return w.publish(ctx, output, q.destination, send, res)
+		return publish()
 	}
-	return deliver(output, out, send, res)
+	e = deliver(output, out, send, res)
+	if e == nil {
+		q.events.write("INFO", "Output delivered via HTTPS")
+	}
+	return e
 }
