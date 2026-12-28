@@ -29,7 +29,7 @@ Any third-party client can use the [API](API.md). Application selection is unnec
 
 ### Optional Synology clients
 
-In BrokkrMedia → Clients, select Add client, enter a name, choose Scan and transcode and save. Copy the generated API key. In Settings → Remote Transcoding → Add connection, enter the HTTPS address, API key and media root above the mapped folders. Choose Test and save. Each app trusts the paired server certificate and stores its credential in its private queue file. Protect app data backups.
+In BrokkrMedia → Clients, select Add client, enter a name, choose Scan and transcode and save. Copy the generated API key. In Settings → Remote Transcoding → Add connection, enter the HTTPS address, API key and optional local share root. Choose Test and save. Each app trusts the paired server certificate and stores its credential in its private queue file. Protect app data backups.
 
 Start with automatic conversion off. Scan library, convert one eligible SDR video, then verify seeking, audio and Direct Play in Plex on Apple TV. Conversion replaces the original after verification. Keep independent backups. The client removes its rollback copy after the library update succeeds. Pausing restarts interrupted work from scratch on resume. Check failures with sudo journalctl -u brokkrmedia -n 50.
 
@@ -62,7 +62,7 @@ RequiresMountsFor=/mnt/brokkrmedia
 ReadWritePaths=/mnt/brokkrmedia
 ```
 
-Give the service user write access to the base. Allow each client to traverse the parent directories and read, create and delete files only in its own finished directory. Check group membership, inherited ACLs and umask. Keep working private. Enter the corresponding base path including the worker UUID on the client in Settings → Remote Transcoding. Test and save verifies a temporary marker across both mounts.
+Give the service user write access to the base. Allow each client to traverse the parent directories and read, create and delete files only in its own finished directory. Check group membership, inherited ACLs and umask. Keep working private. Enter the corresponding base path without the worker UUID on the client in Settings → Remote Transcoding. Test and save verifies a temporary marker across both mounts.
 
 BrokkrMedia publishes the verified result by renaming a partial file in the finished folder. The app copies it into a hidden file beside the original, verifies size and SHA-256, then checks the original and commits the import. The finished copy is removed after successful import. Check for retained copies after failed imports or interrupted transfers. Budget space for both copies and the original. Existing downloads are visible in the library while conversion runs.
 
@@ -90,7 +90,7 @@ ReadWritePaths=/mnt/media_brokkrmedia
 ```
 
 6. In Settings → General set Data directory to `/mnt/media_brokkrmedia`. The worker creates its UUID directory automatically. Enable File permissions, group `download`, folder `770`, file `660`. This applies to managed client output directories and new shared files. The finished parent gets 750. It leaves original media, existing MP4s, queue records and scratch files alone. Disabling does not undo existing modes. The worker must own the output directories. If the NAS blocks chmod or chgrp, check export identity, ACLs and group membership. A blank group skips chgrp.
-7. In both clients set Shared base directory to `/volume1/media_brokkrmedia` and append the UUID shown for that server, then use Test and save. Each client adds its own finished suffix. This tests access in both directions. Original library mounts are still required.
+7. In both clients set Shared base directory to `/volume1/media_brokkrmedia` and use Test and save. Each client adds its own finished suffix. This tests access in both directions. Original library mounts are still required.
 
 ### Browse server storage
 
@@ -102,4 +102,4 @@ Open a folder, choose Use this folder, then Save while idle. Browsing does not c
 
 In Settings → General → Data directory, choose the same dedicated share root on each worker. Each worker creates its own incoming, queue, working and finished directories under its UUID. The service must have write access to the share root. Give each worker its own local state directory. Back up `/var/lib/brokkrmedia-ui/worker-uuid` and preserve it on upgrades. Never clone the state of a running worker to a second instance.
 
-Before upgrading from direct storage, drain jobs and collect pending results. Existing files stay in place. Move any needed incoming files separately or use external Roots.shared mappings. In every client connection use the client-side path to that worker's UUID folder, e.g. `/volume1/media_brokkrmedia/12345678-1234-4123-8123-123456789abc`. Test and save each connection. UUIDs separate paths. They do not enforce permissions between users sharing the same group.
+Before upgrading from direct storage, drain jobs and collect pending results. Existing files stay in place. Move any needed incoming files separately or use external Roots.shared mappings. In every client connection use the local share root, e.g. `/volume1/media_brokkrmedia`. PlayArr and PodArr discover the UUID automatically. Test and save each connection. UUIDs separate paths. They do not enforce permissions between users sharing the same group.

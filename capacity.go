@@ -3,11 +3,16 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"os"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
 type capacity struct {
+	Hostname                              string   `json:",omitempty"`
+	WorkerID                              string   `json:",omitempty"`
+	Aliases                               []string `json:",omitempty"`
 	Parallel, Running, Waiting, FreeSlots int
 	Busy, Paused, Benchmarking, Allowed   bool
 	Reason                                string
@@ -44,6 +49,16 @@ func (w *Worker) capacity(out http.ResponseWriter, r *http.Request, app string, 
 		}
 	}
 	d.Unlock()
+	if params.Get("identity") == "1" {
+		c.Hostname, _ = os.Hostname()
+		if w.workerFolder(w.BaseDir) {
+			c.WorkerID = w.workerID
+		}
+		for alias := range w.mediaRoots(app, profile) {
+			c.Aliases = append(c.Aliases, alias)
+		}
+		slices.Sort(c.Aliases)
+	}
 	switch {
 	case c.Paused:
 		c.Reason = "Paused"

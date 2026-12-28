@@ -119,3 +119,8 @@ Status is a snapshot. Send the optional X-Brokkr-Queue header with value skip on
 ## Job status
 
 Read the JobID from the conversion response or X-Brokkr-Job-ID header. GET /v1/jobs/{JobID} with the same bearer token and X-Transcode-Client returns the latest attempt with State, Percent, Detail, Size and a one-based Position when queued. Unknown jobs and jobs belonging to another client return 404. Keep the original stream open for delivery and retry waiting requests as before. Server completion describes delivery. The client verifies and imports the file separately.
+
+
+### Worker discovery
+
+Send authenticated `GET /v1/status?identity=1` with the same pinned certificate and headers as a job. In addition to capacity, the response includes `Hostname` (when available), `WorkerID` (canonical UUID for managed storage) and `Aliases` (available source folder names). Treat the hostname as a display label. Validate the UUID before joining paths. For shared output use `<local share>/<WorkerID>/finished/<clientID>` and verify with the shared probe before saving. Without a UUID use HTTPS delivery. Original videos must be available to the worker through matching aliases. Refresh discovery after changing source mappings.
