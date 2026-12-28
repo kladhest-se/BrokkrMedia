@@ -18,6 +18,8 @@ import (
 )
 
 type stream struct {
+	Profile     string
+	Rate        string `json:"avg_frame_rate"`
 	Codec       string `json:"codec_name"`
 	Type        string `json:"codec_type"`
 	Tag         string `json:"codec_tag_string"`
@@ -30,7 +32,10 @@ type stream struct {
 }
 type info struct {
 	Streams []stream
-	Format  struct{ Duration string }
+	Format  struct {
+		Duration  string
+		Container string `json:"format_name"`
+	}
 }
 
 // Installed workers use absolute paths even if the private pair disappears.
@@ -60,7 +65,13 @@ func probe(ctx context.Context, f *os.File) (info, error) {
 	}
 	return x, nil
 }
-func (x info) duration() float64 { d, _ := strconv.ParseFloat(x.Format.Duration, 64); return d }
+func (x info) duration() float64 {
+	d, _ := strconv.ParseFloat(x.Format.Duration, 64)
+	if math.IsNaN(d) || math.IsInf(d, 0) {
+		return 0
+	}
+	return d
+}
 func (x info) tracks() (v, a stream) {
 	for _, s := range x.Streams {
 		if s.Type == "video" {
@@ -189,7 +200,13 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 	if e != nil {
 		return e
 	}
-	res, args := plan(src, q.Path)
+	var res result
+	var args []string
+	if q.Version == 2 {
+		res, args = explicitPlan(src, q.Output)
+	} else {
+		res, args = plan(src, q.Path)
+	}
 	if args == nil || q.Op == "scan" {
 		send(res)
 		return nil
@@ -205,6 +222,13 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 	started := time.Now()
 	target := w.target()
 	hw := target.hardware(args)
+	if q.Output != nil {
+		for i, s := range hw {
+			if s == "-qp" {
+				hw[i+1] = strconv.Itoa(q.Output.Video.Quality)
+			}
+		}
+	}
 	if hw != nil && target.Mode != "cpu" {
 		q.events.encoding(hw)
 		e = w.encode(ctx, f, name, hw, target, src.duration(), false, send)
@@ -229,7 +253,7 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 	dst, e := probe(ctx, output)
 	v, a := dst.tracks()
 	sv, sa := src.tracks()
-	if e != nil || v.Width != sv.Width || v.Height != sv.Height || v.Codec != "hevc" && v.Codec != "h264" || v.Codec == "hevc" && v.Tag != "hvc1" || sa.Codec != "" && a.Codec != "aac" || dst.duration() <= 0 || math.Abs(dst.duration()-src.duration()) > 2 {
+	if e != nil || !q.Output.matches(src, dst) || v.Width != sv.Width || v.Height != sv.Height || v.Codec != "hevc" && v.Codec != "h264" || v.Codec == "hevc" && v.Tag != "hvc1" || sa.Codec != "" && a.Codec != "aac" || dst.duration() <= 0 || math.Abs(dst.duration()-src.duration()) > 2 {
 		return errors.New("Output verification failed")
 	}
 	q.events.write("INFO", "Transcoding completed duration="+time.Since(started).Round(time.Millisecond).String())

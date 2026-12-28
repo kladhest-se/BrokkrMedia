@@ -1,6 +1,24 @@
-# BrokkrMedia client API v1
+# BrokkrMedia client API
 
 Any HTTPS client can submit jobs. No application registration list, dashboard session or application-specific header value is required. Each saved key identifies one client. Use separate keys for different installations, even when they have the same display name.
+
+## Client-directed conversions (v2)
+
+Upgrade the worker first. Existing v1 jobs keep their original policy. Use POST /v2/job with the same TLS, bearer token, X-Transcode-Client, privileges, root mapping and streaming protocol described below. Keep using /v1/status and /v1/jobs/{JobID}. The endpoint determines the version. Do not send Version.
+
+First inspect the source, using actual file size in bytes and modification time in Unix nanoseconds.
+
+```json
+{"Op":"scan","Root":"rushes","Path":"day1/clip.mkv","Size":12345678,"Modified":1760000000000000000}
+```
+
+On Inspected, read Media (Video, Audio, Tag, PixelFormat, AudioProfile, Channels, Width, Height, Duration in seconds, FrameRate, Transfer, Container, Tracks and Cover). The client decides whether to skip the file or send a conversion request. Keep the same source identity and snapshot the target for retries.
+
+```json
+{"Op":"convert","Root":"rushes","Path":"day1/clip.mkv","Size":12345678,"Modified":1760000000000000000,"Output":{"Container":"mp4","Video":{"Codec":"hevc","Tag":"hvc1","Quality":23},"Audio":{"Codec":"aac","Channels":2,"Bitrate":192000}}}
+```
+
+Use hevc/hvc1 or h264/avc1 with quality 16–32. For compatible video use copy with its matching target tag and omit Quality. For AAC-LC stereo encoding choose 96000–320000 bits/s. For compatible AAC-LC mono/stereo or silent media use {"Codec":"copy"} as Audio. Copy both streams for a remux. Resolution and frame rate are left unchanged. Detected HDR, 10/12-bit and extra tracks require manual review. The worker validates targets and chooses its own encoder. Arbitrary FFmpeg flags are unsupported. Ready delivery, shared storage options and digest verification follow v1 below.
 
 ## Provision a key
 

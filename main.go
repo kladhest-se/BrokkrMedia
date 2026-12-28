@@ -48,6 +48,8 @@ type Worker struct {
 	cards []accelerator
 }
 type request struct {
+	Version        int         `json:",omitempty"`
+	Output         *outputSpec `json:",omitempty"`
 	events         *jobEvents
 	Shared         bool
 	Probe          string
@@ -57,6 +59,7 @@ type request struct {
 	Size, Modified int64
 }
 type result struct {
+	Media           *sourceMedia `json:",omitempty"`
 	metrics         *encodeStats
 	JobID           string `json:",omitempty"`
 	Position        int    `json:",omitempty"`
@@ -195,7 +198,8 @@ func (w *Worker) allowed() bool {
 }
 func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	out.Header().Set("Cache-Control", "no-store")
-	if r.URL.Path != "/v1/job" && r.URL.Path != "/v1/status" && !strings.HasPrefix(r.URL.Path, "/v1/jobs/") {
+	v2 := r.URL.Path == "/v2/job"
+	if !v2 && r.URL.Path != "/v1/job" && r.URL.Path != "/v1/status" && !strings.HasPrefix(r.URL.Path, "/v1/jobs/") {
 		w.web(out, r)
 		return
 	}
@@ -214,7 +218,7 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		return
 	}
 	events := &jobEvents{log: &w.events, base: event{Client: app, Name: profile.Name, IP: peer(r)}}
-	if w.events.connected(app) || r.URL.Path == "/v1/job" {
+	if w.events.connected(app) || v2 || r.URL.Path == "/v1/job" {
 		events.write("INFO", "Client authenticated")
 	}
 	if strings.HasPrefix(r.URL.Path, "/v1/jobs/") {
@@ -231,9 +235,20 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var q request
-	if r.Method != "POST" || r.URL.Path != "/v1/job" || json.NewDecoder(http.MaxBytesReader(out, r.Body, 8192)).Decode(&q) != nil {
+	decoder := json.NewDecoder(http.MaxBytesReader(out, r.Body, 8192))
+	if v2 {
+		decoder.DisallowUnknownFields()
+	}
+	if r.Method != "POST" || decoder.Decode(&q) != nil || decoder.Decode(new(any)) != io.EOF || q.Version != 0 || !v2 && q.Output != nil {
 		http.Error(out, "Invalid request", 400)
 		return
+	}
+	if v2 {
+		if !(q.Op == "scan" && q.Output == nil || q.Op == "convert" && q.Output.valid()) {
+			http.Error(out, "Invalid operation or output", 400)
+			return
+		}
+		q.Version = 2
 	}
 	if !profile.permits(q.Op) {
 		events.write("WARN", "Client permission denied")
@@ -259,7 +274,7 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 			events.write("WARN", "Job cancelled")
 		case "Skipped":
 			events.write("INFO", "Job skipped")
-		case "Eligible":
+		case "Eligible", "Inspected":
 			events.write("INFO", "Scan completed")
 		case "Waiting":
 			events.write("INFO", "Job waiting")
