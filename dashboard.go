@@ -34,6 +34,7 @@ type entry struct {
 	Seen, Started, Finished, Size, Output int64
 }
 type ledger struct {
+	YouTubeDelay   *int
 	Accelerator    string
 	OpenAccess     bool
 	Paused         bool
@@ -44,7 +45,8 @@ type ledger struct {
 	Queue, History []entry
 }
 type dashboard struct {
-	queueFile string
+	youtubeLast time.Time
+	queueFile   string
 	sync.Mutex
 	ledger
 	password     []byte
@@ -315,6 +317,7 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Op, ID, Username, Password, NewPassword, Digest, Root, Path, Filter, Search, Period string
 		YouTube                                                                             bool
+		YouTubeDelay                                                                        int
 		From, Until, Offset, Parallel                                                       int
 	}
 	if json.NewDecoder(http.MaxBytesReader(out, r.Body, 2048)).Decode(&input) != nil {
@@ -442,6 +445,19 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 			http.Error(out, "Cannot save encoder choice.", 500)
 			return
 		}
+	} else if input.Op == "youtubeDelay" {
+		if input.YouTubeDelay < 0 || input.YouTubeDelay > 3600 {
+			http.Error(out, "Choose 0 to 3600 seconds.", 400)
+			return
+		}
+		previous := d.YouTubeDelay
+		delay := input.YouTubeDelay
+		d.YouTubeDelay = &delay
+		if d.saveState() != nil {
+			d.YouTubeDelay = previous
+			http.Error(out, "Could not save YouTube delay.", 500)
+			return
+		}
 	} else if input.Op == "parallel" {
 		if input.Parallel < 1 || input.Parallel > 8 {
 			http.Error(out, "Choose 1 to 8 jobs.", 400)
@@ -464,11 +480,35 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 			http.Error(out, "Select a folder and enter a relative file path.", 400)
 			return
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 9*time.Minute)
+		after := d.youtubeLast.Add(youtubeDelay(d.YouTubeDelay))
+		var wait time.Duration
+		if input.YouTube {
+			wait = max(0, time.Until(after))
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 9*time.Minute+wait)
 		d.cancelBench = cancel
 		d.Bench = benchmark{Running: true, Stage: "Checking conversion hours"}
 		go func() {
 			defer cancel()
+			for input.YouTube {
+				d.Lock()
+				left := time.Until(after)
+				if left <= 0 {
+					d.Unlock()
+					break
+				}
+				d.Bench.Stage = youtubeWait(after, time.Now())
+				d.Unlock()
+				select {
+				case <-ctx.Done():
+					d.Lock()
+					d.Bench = benchmark{Stage: "Stopped"}
+					d.cancelBench = nil
+					d.Unlock()
+					return
+				case <-time.After(min(left, time.Second)):
+				}
+			}
 			if !w.allowed() {
 				d.Lock()
 				d.Bench = benchmark{Stage: "Outside conversion hours"}

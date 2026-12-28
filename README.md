@@ -87,3 +87,7 @@ Open **Worker → Performance test** when the queue is idle during conversion ho
 - **YouTube** fetches Linux x86-64 [yt-dlp](https://github.com/yt-dlp/yt-dlp/releases) and [Deno](https://github.com/denoland/deno/releases) into a private temporary directory, verifies both SHA-256 digests, reports their versions and uses the native yt-dlp downloader to fetch the full video-only stream of [Big Buck Bunny](https://www.youtube.com/watch?v=aqz-KE-bpKQ) in 4K SDR. AV1 is preferred, with VP9 as fallback. No global installation or browser cookies. The tools, sample and output are removed after the run. The temporary directory must allow execution. The download limit is 1 GiB. FFmpeg converts the first 30 seconds locally. If the download fails, the test stops. Select Generated video separately to test encoding offline.
 
 Download time is separate. A speed of 1× keeps pace with the sample. Below 1× can still work for overnight queues. Compare a typical file with generated video before upgrading. Decoding, storage and frame rate can affect the difference. Tests do not verify Plex Direct Play.
+
+## YouTube pacing
+
+Repeated YouTube benchmarks wait two minutes after each download attempt. Set the delay to 0–3600 seconds in Settings → YouTube benchmark delay. Zero disables pacing. The timer is local to this process and resets on restart.

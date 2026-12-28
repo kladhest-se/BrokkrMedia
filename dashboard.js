@@ -50,6 +50,7 @@ function render(x){
  settings=q
  settings.cards=x.Cards||[]
  $('gpuSummary').textContent=x.Selected||'Server default'
+ $('delaySummary').textContent=(q.YouTubeDelay??120)+' seconds'
  $('limitSummary').textContent=q.Parallel===1?'1 job at a time':q.Parallel+' jobs at a time'
  const hour=h=>String(h).padStart(2,'0')+':00'
  $('hoursSummary').textContent=q.From===q.Until?'All day':hour(q.From)+' – '+hour(q.Until)+' · Worker time'
@@ -191,8 +192,8 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
 })
 $('login').onsubmit=e=>{e.preventDefault();send('login',{Username:$('username').value,Password:$('password').value});$('password').value=''}
 const drawer=$('drawer')
-const editorOps=['accelerator','parallel','schedule','enableLogin','disableLogin','changePassword']
-const titles={deviceForm:'Transcoding device',limits:'Parallel jobs',schedule:'Conversion hours',access:'Dashboard sign-in',changePassword:'Change password'}
+const editorOps=['youtubeDelay','accelerator','parallel','schedule','enableLogin','disableLogin','changePassword']
+const titles={ytTiming:'YouTube benchmark delay',deviceForm:'Transcoding device',limits:'Parallel jobs',schedule:'Conversion hours',access:'Dashboard sign-in',changePassword:'Change password'}
 const tabs=[...document.querySelectorAll('#settings .subtabs button')]
 tabs.forEach((tab,i)=>{
  tab.onclick=()=>{
@@ -229,6 +230,7 @@ document.querySelectorAll('[data-edit]').forEach(button=>button.onclick=()=>{
   }))
   $('gpuChoice').value=settings.cards.some(a=>a.Available&&a.ID===settings.Accelerator)?settings.Accelerator:'cpu'
  }
+ $('ytDelay').value=settings.YouTubeDelay??120
  $('parallel').value=settings.Parallel||1
  $('from').value=settings.From
  $('until').value=settings.Until
@@ -254,7 +256,8 @@ function saveSetting(op,data){
 }
 $('schedule').onsubmit=e=>{e.preventDefault();saveSetting('schedule',{From:+$('from').value,Until:+$('until').value})}
 $('deviceForm').onsubmit=e=>{e.preventDefault();saveSetting('accelerator',{ID:$('gpuChoice').value})}
-$('limits').onsubmit=e=>{e.preventDefault();saveSetting('parallel',{Parallel:+$('parallel').value})}
+$('ytTiming').onsubmit=e=>{e.preventDefault();saveSetting('youtubeDelay',{YouTubeDelay:+$('ytDelay').value})}
+ $('limits').onsubmit=e=>{e.preventDefault();saveSetting('parallel',{Parallel:+$('parallel').value})}
 $('changePassword').onsubmit=e=>{
  e.preventDefault()
  const NewPassword=$('newPassword').value

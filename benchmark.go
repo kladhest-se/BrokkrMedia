@@ -157,6 +157,9 @@ func (w *Worker) runBenchmark(ctx context.Context, base, path string, youtube bo
 			d.Bench.Stage = fmt.Sprintf("Downloading 4K video with yt-dlp · %.1f MiB received · %.1f MiB/s average", float64(size)/(1<<20), float64(size)/(1<<20)/time.Since(start).Seconds())
 			d.Unlock()
 		})
+		d.Lock()
+		d.youtubeLast = time.Now()
+		d.Unlock()
 		source := "YouTube 4K video only · first 30 seconds"
 		if name == "" {
 			unavailable(msg)

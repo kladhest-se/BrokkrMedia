@@ -17,7 +17,7 @@ import (
 func downloadSample(ctx context.Context, dir, tool string, progress func(int64)) (string, string) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, tool, "--js-runtimes", "deno:"+filepath.Join(filepath.Dir(tool), "deno"), "--ignore-config", "--no-plugin-dirs", "--no-cache-dir", "--no-playlist", "--no-progress", "--retries", "1", "--socket-timeout", "15")
+	cmd := exec.CommandContext(ctx, tool, "--js-runtimes", "deno:"+filepath.Join(filepath.Dir(tool), "deno"), "--ignore-config", "--no-plugin-dirs", "--no-cache-dir", "--no-playlist", "--no-progress", "--sleep-requests", "1", "--sleep-interval", "2", "--concurrent-fragments", "1", "--retries", "2", "--fragment-retries", "2", "--retry-sleep", "http:exp=5:30", "--retry-sleep", "fragment:exp=5:30", "--socket-timeout", "15")
 	cmd.Args = append(cmd.Args, "--downloader", "native", "--fixup", "never", "--max-filesize", "1G", "-f", "bv[protocol=https][height=2160][dynamic_range=SDR][vcodec^=av01]/bv[protocol=https][height=2160][dynamic_range=SDR][vcodec^=vp9]")
 	cmd.Args = append(cmd.Args, "-o", "video.%(ext)s")
 	cmd.Args = append(cmd.Args, "https://www.youtube.com/watch?v=aqz-KE-bpKQ")

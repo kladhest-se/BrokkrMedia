@@ -42,6 +42,7 @@
 </div>
 <div role="tabpanel" id="workersPanel" aria-labelledby="workersTab">
 <article class="row"><div><b>Transcoding device</b><span id="gpuSummary"></span></div><button data-edit="deviceForm" aria-label="Edit transcoding device">Edit</button></article>
+<article class="row"><div><b>YouTube benchmark delay</b><span id="delaySummary"></span></div><button data-edit="ytTiming" aria-label="Edit YouTube benchmark delay">Edit</button></article>
 <article class="row"><div><b>Parallel jobs</b><span id="limitSummary"></span></div><button data-edit="limits" aria-label="Edit parallel jobs">Edit</button></article>
 <article class="row"><div><b>Conversion hours</b><span id="hoursSummary"></span></div><button data-edit="schedule" aria-label="Edit conversion hours">Edit</button></article>
 </div>
@@ -59,6 +60,7 @@
 <form id="deviceForm" hidden><label>Transcoding device<select id="gpuChoice"></select></label>
 <p>Applies to new conversions and benchmarks. Server default follows config.json. Selecting a GPU requires hardware encoding on that device.</p>
 <p>Cards must pass both H.264 and HEVC checks. If a saved card is unavailable at startup, the worker uses the CPU. Restart after changing devices or drivers.</p></form>
+<form id="ytTiming" hidden><label>Wait between YouTube downloads (seconds)<input id="ytDelay" type="number" min="0" max="3600" required></label><p>Choose 0–3600 seconds. Set 0 to disable the delay. This only applies to repeated YouTube benchmarks.</p></form>
 <form id="limits" hidden><label>Maximum active jobs<select id="parallel"></select></label><p>Jobs share GPU, CPU and storage bandwidth. Lowering the limit lets active jobs finish.</p></form>
 <form id="schedule" hidden><label>Start<select id="from"></select></label><label>End<select id="until"></select></label><p>Times use the worker’s clock. Equal hours allow conversions all day. Scans can run at any hour.</p></form>
 <form id="access" hidden><label>Dashboard sign-in<select id="authMode"><option value="required">Required</option><option value="open">Disabled</option></select></label>
