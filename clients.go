@@ -12,6 +12,7 @@ import (
 )
 
 type clientProfile struct {
+	SealedSecret []byte `json:",omitempty"`
 	Name, Access string
 	Expires      int64
 	Generic      bool

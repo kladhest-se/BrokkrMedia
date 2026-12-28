@@ -103,3 +103,6 @@ body:has(#drawer[open]){overflow:hidden}
 #folderList button:after{content:'›';margin-left:auto;padding-left:8px}
 #folderList button:hover,#folderList button:focus-visible{background:#203446}
 #selectFolder{justify-self:end}
+#toasts{position:fixed;right:20px;bottom:20px;z-index:1000;display:grid;gap:10px;width:min(410px,calc(100vw - 40px));pointer-events:none}
+.toast{padding:16px 18px;background:#1a3040;color:#eff5fa;border:1px solid #396274;border-left:4px solid var(--cyan);border-radius:10px;box-shadow:0 6px 24px #0006}
+.toast.warning{border-left-color:#ffd090}

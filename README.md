@@ -93,3 +93,7 @@ Repeated YouTube benchmarks wait two minutes after each download attempt. Set th
 ### Client API keys
 
 Open **Clients → Add client**, enter a name and choose privileges. The key is visible immediately and works after saving. Expiration defaults to one year. Clear the date to disable expiry. All clients automatically use the server data directory. Any number of clients can use the same mapping with separate credentials. See the [API guide and runnable example](API.md).
+
+Creating a client closes the drawer and copies the key when the browser permits clipboard access. Check the toast for the result. Reopen the client and choose **Show key** to reveal it on demand. Older keys remain valid but must be rotated once to enable reveal. Update the connecting application after rotation.
+
+With sign-in disabled anyone who can reach the dashboard can reveal saved keys. Restrict dashboard access accordingly. The local service state stores encrypted secrets in client records and the wrapping key in `client-secrets.key`. Protect backups of both as credentials. Losing the wrapping key prevents reveal but does not stop authentication with existing keys.

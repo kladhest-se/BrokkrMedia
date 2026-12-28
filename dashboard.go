@@ -383,7 +383,7 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		http.Error(out, "Create a client API key in Clients instead.", 403)
 		return
 	}
-	if input.Op == "editClient" || input.Op == "createClient" || input.Op == "rotateClient" || input.Op == "revokeClient" {
+	if input.Op == "revealClient" || input.Op == "editClient" || input.Op == "createClient" || input.Op == "rotateClient" || input.Op == "revokeClient" {
 		id := input.ID
 		generic := generatedID.MatchString(id) && w.Roots[id] == nil
 		if !validClient(id) || (!generic && len(w.Roots[id]) == 0) {
@@ -393,6 +393,16 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		_, exists := w.keys[id]
 		if exists == (input.Op == "createClient") {
 			http.Error(out, "Client status changed. Refresh Clients and try again.", 409)
+			return
+		}
+		if input.Op == "revealClient" {
+			key, err := w.revealClientKey(id)
+			if err != nil {
+				http.Error(out, "Cannot reveal this key. Check the local key backup or rotate the client key.", 409)
+				return
+			}
+			h.Set("Content-Type", "application/json")
+			json.NewEncoder(out).Encode(map[string]string{"Key": key})
 			return
 		}
 		if input.Op == "revokeClient" {
@@ -462,7 +472,7 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 			secret = input.Secret
 		}
 		hash := sha256.Sum256([]byte(secret))
-		if e != nil || len(cert) == 0 || w.storeClient(id, profile, hash) != nil {
+		if e != nil || len(cert) == 0 || profile.sealSecret(id, secret) != nil || w.storeClient(id, profile, hash) != nil {
 			http.Error(out, "Cannot save client key", 500)
 			return
 		}
@@ -622,7 +632,7 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 	clients := map[string]any{}
 	for id := range w.keys {
 		p := w.profile(id)
-		clients[id] = map[string]any{"Name": p.Name, "Access": p.Access, "Expires": p.Expires, "Expired": p.expired(now), "Generic": p.Generic, "Paired": true, "Roots": w.mediaRoots(id, p), "Finished": w.outputFolder(id, p)}
+		clients[id] = map[string]any{"CanReveal": len(p.SealedSecret) > 0, "Name": p.Name, "Access": p.Access, "Expires": p.Expires, "Expired": p.expired(now), "Generic": p.Generic, "Paired": true, "Roots": w.mediaRoots(id, p), "Finished": w.outputFolder(id, p)}
 	}
 	cert, _ := os.ReadFile("server.der")
 	h.Set("Content-Type", "application/json")

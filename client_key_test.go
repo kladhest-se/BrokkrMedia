@@ -52,10 +52,27 @@ func TestClientKeys(t *testing.T) {
 		t.Fatal("digest mismatch")
 	}
 	post("createClient", "podarr", 409)
+	w.ui.OpenAccess = false
+	post("revealClient", "podarr", 401)
+	w.ui.OpenAccess = true
+	if post("revealClient", "podarr", 200) != key {
+		t.Fatal("wrong revealed key")
+	}
+	if st, err := os.Stat("client-secrets.key"); err != nil || st.Mode().Perm()&0077 != 0 {
+		t.Fatal("insecure key file")
+	}
+	saved := w.profile("podarr")
+	saved.SealedSecret[0] ^= 1
+	post("revealClient", "podarr", 409)
+	saved.SealedSecret[0] ^= 1
 	if post("rotateClient", "podarr", 200) == key || w.keys["podarr"] == sum {
 		t.Fatal("rotation failed")
 	}
+	if post("revealClient", "podarr", 200) == key {
+		t.Fatal("rotation retained old secret")
+	}
 	post("revokeClient", "podarr", 200)
+	post("revealClient", "podarr", 409)
 	if _, ok := w.keys["podarr"]; ok {
 		t.Fatal("key still active")
 	}
@@ -165,6 +182,10 @@ func TestGenericClientLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	status("films", 200)
+	body["Op"] = "revealClient"
+	if submit(200) != id+".Y2VydA."+secret {
+		t.Fatal("key lost after restart")
+	}
 	status("private", 403)
 	status("data", 200)
 	body["Op"] = "editClient"
@@ -176,6 +197,10 @@ func TestGenericClientLifecycle(t *testing.T) {
 	body["Expires"] = 0
 	submit(200)
 	status("films", 200)
+	body["Op"] = "revealClient"
+	if submit(200) != id+".Y2VydA."+secret {
+		t.Fatal("key changed on edit")
+	}
 	body["Op"] = "revokeClient"
 	submit(200)
 	status("films", 401)

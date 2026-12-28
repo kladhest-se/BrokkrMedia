@@ -162,9 +162,15 @@ function editClient(id,a,certificate){
  $('clientForm').hidden=$('saveClient').hidden=false
  $('keyTools').hidden=!editing
  $('saveClient').textContent=editing?'Save changes':'Create client'
- $('keyHint').textContent=editing?'Saving changes keeps your existing key. Rotate it to get a new one.':'Copy the key below. It becomes active only after you create this client.'
- $('issuedFor').textContent=''
- $('issuedNote').hidden=true
+ $('keyHint').textContent=editing?(a.CanReveal?'Reveal the existing key or rotate it to replace it.':'This older key was stored as a hash. Rotate it to get a new key and update your client.'):'Creating this client activates the key and copies it to your clipboard.'
+ $('showKey').hidden=!editing||!a.CanReveal
+ $('showKey').textContent='Show key'
+ $('showKey').onclick=()=>{
+  if($('issued').hidden){clientAction('revealClient');return}
+  $('issued').hidden=true
+  $('keyValue').value=''
+  $('showKey').textContent='Show key'
+ }
  $('copyKey').textContent='Copy key'
  $('keyValue').value=editing?'':[clientID,certificate,draftSecret].join('.')
  $('saveClient').disabled=!editing&&!certificate
@@ -190,19 +196,48 @@ function editClient(id,a,certificate){
  clientPanel.querySelector('.clientBody').scrollTop=0
  name.focus()
 }
+function toast(message,warning=false){
+ const item=element('div',message)
+ item.className=warning?'toast warning':'toast'
+ $('toasts').append(item)
+ setTimeout(()=>item.remove(),warning?10000:5000)
+}
+// Start the clipboard operation during the click for browsers that require
+// user activation. Supply the actual key only after the server saves it.
+async function copyIssuedKey(request,action){
+ const saved=request.then(key=>key||null)
+ let copied=false
+ try{
+  if(window.ClipboardItem&&navigator.clipboard?.write){
+   const text=saved.then(key=>{
+    if(!key)throw Error('Key not issued')
+    return new Blob([key],{type:'text/plain'})
+   })
+   text.catch(()=>{})
+   await navigator.clipboard.write([new ClipboardItem({'text/plain':text})])
+  }else{
+   const key=await saved
+   if(!key)return
+   await navigator.clipboard.writeText(key)
+  }
+  copied=true
+ }catch{}
+ if(await saved)toast(action+(copied?' API key copied to clipboard.':' Clipboard unavailable. Reopen the client and choose Show key to copy it.'),!copied)
+}
 function clientAction(op,fields={}){
  if(clientSaving)return
  $('clientError').textContent=''
  clientSaving=true
  clientPanel.inert=true
- send(op,{ID:clientID,...fields})
+ const request=send(op,{ID:clientID,...fields})
+ if(op==='createClient'||op==='rotateClient')copyIssuedKey(request,op==='createClient'?'Client created.':'Key rotated.')
 }
 clientPanel.oncancel=e=>{if(clientSaving)e.preventDefault()}
 $('cancelKey').onclick=()=>clientPanel.close()
 
 async function send(Op,data={}){
- const clientOp=['createClient','editClient','rotateClient','revokeClient'].includes(Op)
- if(busy){if(Op!=='status')setTimeout(()=>send(Op,data),150);return}
+ const clientOp=['revealClient','createClient','editClient','rotateClient','revokeClient'].includes(Op)
+ if(busy){if(Op==='status')return;await new Promise(resolve=>setTimeout(resolve,150));return send(Op,data)}
  refreshPending=false;busy=true;clearTimeout(timer)
  try{
   const requestRevision=revision
@@ -220,27 +255,26 @@ async function send(Op,data={}){
    throw Error(message)
   }
   const x=await r.json()
-  if(Op==='createClient'||Op==='rotateClient'){
-   $('keyTitle').textContent='Client API key'
-   $('issuedFor').textContent=$('clientName').value
-   $('issuedNote').hidden=false
-   draftSecret=''
-   $('clientForm').hidden=$('saveClient').hidden=true
-   $('issued').hidden=false
-   $('cancelKey').textContent='Done'
+  if(Op==='revealClient'){
    $('keyValue').value=x.Key
-   $('copyKey').textContent='Copy key'
-   $('keyValue').select()
-   refreshPending=true
+   $('issued').hidden=false
+   $('showKey').textContent='Hide key'
+   $('issued').scrollIntoView({block:'nearest'})
    return
   }
-  if(Op==='revokeClient'||Op==='editClient'){clientPanel.close();refreshPending=true;return}
+  if(clientOp){
+   clientPanel.close()
+   refreshPending=true
+   if(Op==='editClient')toast('Client saved.')
+   if(Op==='revokeClient')toast('Client removed.')
+   return x.Key
+  }
   signedIn(true)
   if(requestRevision===revision)render(x)
   if(editorOps.includes(Op)){
    if(Op==='schedule'&&x.Warning)throw Error(x.Warning)
    drawer.close()
-   $('settingsStatus').textContent=Op==='changePassword'?'Password changed.':'Settings saved.'
+   toast(Op==='changePassword'?'Password changed.':'Settings saved.')
   }
  }catch(e){
   const target=clientOp?'clientError':editorOps.includes(Op)&&drawer.open?'drawerError':$('login').hidden?'notice':'error'

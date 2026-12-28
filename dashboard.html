@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BrokkrMedia</title><link rel="stylesheet" href="/dashboard.css"><script defer src="/dashboard.js"></script></head>
 <body>
+<div id="toasts" role="status" aria-live="polite"></div>
 <header><div class="brand"><svg width="38" height="42" viewBox="0 0 38 42" aria-hidden="true"><path d="M3 4h32l-7 9H10zM8 16h20l8 7-17 16L3 24h9l7 7 8-8-4-2H8z"/></svg>BrokkrMedia</div><span id="clock"></span><button hidden id="logout">Sign out</button></header>
 <form id="login"><small>ADMINISTRATOR</small><h1>Sign in</h1><label>Username<input required id="username" autocomplete="username" value="admin"></label><label>Dashboard password<input required id="password" type="password" autocomplete="current-password"></label><button class="primary">Sign in</button><p id="error" role="alert"></p></form>
 <main hidden>
@@ -16,15 +17,15 @@
 <p>Defaults to one year. Clear the date for no expiration.</p>
 
 <h3>API key</h3><p id="keyHint"></p>
-<div id="keyTools"><button type="button" id="rotateKey">Rotate key</button> <button type="button" class="danger" id="removeKey">Remove client</button></div>
+<div id="keyTools"><button type="button" id="showKey">Show key</button> <button type="button" id="rotateKey">Rotate key</button> <button type="button" class="danger" id="removeKey">Remove client</button></div>
 </form>
-<div id="issued" hidden><h3 id="issuedFor"></h3><p id="issuedNote">Copy the key before closing this panel. Store it securely in your client.</p><label>Client API key<textarea rows="4" readonly id="keyValue" autocomplete="off" spellcheck="false"></textarea></label><button id="copyKey">Copy key</button></div>
+<div id="issued" hidden><label>Client API key<textarea rows="4" readonly id="keyValue" autocomplete="off" spellcheck="false"></textarea></label><button id="copyKey">Copy key</button></div>
 <p role="alert" class="danger" id="clientError"></p>
 </div>
 <footer><button id="cancelKey">Cancel</button><button class="primary" form="clientForm" id="saveClient">Create client</button></footer>
 </dialog>
 <nav><button data-page="overview" class="selected">Overview</button><button data-page="jobs">Jobs</button><button data-page="history">History</button><button data-page="clients">Clients</button><button data-page="worker">Worker</button><button data-page="settings">Settings</button></nav>
-<p class="danger" id="openWarning" hidden>Dashboard sign-in is off. Anyone with network access can manage jobs and issue client API keys.</p><p id="notice" role="alert"></p>
+<p class="danger" id="openWarning" hidden>Dashboard sign-in is off. Anyone with network access can manage jobs and issue and reveal client API keys.</p><p id="notice" role="alert"></p>
 <section id="overview">
 <div class="row"><h1>Conversion queue</h1><button id="pause"></button></div>
 <div class="stats"><article><small>WORKER</small><strong id="state"></strong></article><article><small>WAITING</small><strong id="count"></strong></article><article><small>PAIRED CLIENTS</small><strong id="paired"></strong></article></div>
@@ -108,7 +109,7 @@
 <form id="schedule" hidden><label>Start<select id="from"></select></label><label>End<select id="until"></select></label><p>Times use the worker’s clock. Equal hours allow conversions all day. Scans can run at any hour.</p></form>
 <form id="access" hidden><label>Dashboard sign-in<select id="authMode"><option value="required">Required</option><option value="open">Disabled</option></select></label>
 <p id="accessHelp">Use the admin account to sign in.</p>
-<p>With sign-in off, anyone with dashboard access can issue client API keys.</p></form>
+<p>With sign-in off, anyone with dashboard access can issue and reveal client API keys.</p></form>
 <form id="changePassword" hidden><input hidden autocomplete="username" value="admin">
 <label>Current password<input required id="current" type="password" autocomplete="current-password"></label>
 <label>New password<input required id="newPassword" minlength="12" maxlength="256" type="password" autocomplete="new-password" placeholder="At least 12 characters"></label>
