@@ -63,3 +63,9 @@ body:has(#drawer[open]){overflow:hidden}
 .axis,#charts article>span{font-size:12px}
 .axis{margin-bottom:10px}
 #gpuChoice{max-width:100%;width:100%}
+
+.testGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:12px;margin:16px 0;font-variant-numeric:tabular-nums}
+.testGrid>div{background:rgba(0,0,0,.15);border-radius:10px;padding:14px 16px}
+.testGrid span{font-size:.88em;opacity:.8}
+.testGrid strong{display:block;font-size:1.15em;margin-top:5px}
+#testStats progress{display:block;margin-top:10px}

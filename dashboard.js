@@ -95,6 +95,7 @@ function render(x){
  }))
  if(!apps.length)$('apps').append(line('No clients configured',''))
  const test=x.Benchmark
+ renderTestStats(test)
  $('state').textContent=test.Running?'Benchmarking':$('state').textContent
  $('stage').textContent=test.Stage||'Run when the queue is idle during conversion hours.'
  $('startTest').disabled=test.Running||paused||!!running.length||!!q.Queue?.length
@@ -121,7 +122,7 @@ function signedIn(ok){
   offset=0;settings=null;drawer.close();chartTime=0;$('findJob').value=''
   $('changePassword').reset()
   delete $('source').dataset.key; $('sample').value=''
-  for(const id of ['working','pending','charts','active','waiting','apps','log','system','results','stage','source'])$(id).replaceChildren()
+  for(const id of ['working','pending','charts','active','waiting','apps','log','system','results','testStats','stage','source'])$(id).replaceChildren()
  }
 }
 async function send(Op,data={}){
@@ -161,7 +162,7 @@ async function send(Op,data={}){
   const target=editorOps.includes(Op)&&drawer.open?'drawerError':$('login').hidden?'notice':'error'
   $(target).textContent=e.message||'Connection lost'
  }
- finally{if(editorOps.includes(Op))saving(false);busy=false;if($('login').hidden)timer=setTimeout(()=>send('status'),refreshPending?0:3000)}
+ finally{if(editorOps.includes(Op))saving(false);busy=false;if($('login').hidden)timer=setTimeout(()=>send('status'),refreshPending?0:($("stopTest").hidden?3000:650))}
 }
 for(const id of ['from','until']){
  for(let i=0;i<24;i++)$(id).add(new Option(String(i).padStart(2,'0')+':00',i))
@@ -354,4 +355,44 @@ function drawHistory(data){
   card.append(bars,axis,detail)
   panel.append(card)
  }
+}
+
+function renderTestStats({Live:s,Running}) {
+ const box=$('testStats')
+ box.replaceChildren()
+ function bar(label,value){
+  const p=element('progress','')
+  p.max=100
+  p.setAttribute('aria-label',label)
+  if(value!=null)p.value=value
+  return p
+ }
+ if(!s?.Duration){
+  if(Running)box.append(bar('Preparing benchmark'))
+  return
+ }
+ const speed=s.Media/s.Elapsed
+ const percent=s.Verified?100:Math.min(99,Math.floor(100*s.Media/s.Duration))
+ const eta=Running&&!s.Verified&&speed>0&&s.Media<s.Duration?' · About '+Math.ceil((s.Duration-s.Media)/speed)+' s left':''
+ const title=element('b',percent+'% · '+s.Media.toFixed(1)+' / '+s.Duration.toFixed(1)+' s of video'+eta)
+ const grid=element('div','')
+ grid.className='testGrid'
+ function stat(label,text,value){
+  const item=element('div','')
+  item.append(element('span',label),element('strong',text))
+  if(value>=0)item.append(bar(label,value))
+  grid.append(item)
+ }
+ function meter(label,value){
+  stat(label,value>=0?value.toFixed(1)+'%':'Unavailable',value)
+ }
+ const peak=Running?'':'Peak '
+ meter(peak+'FFmpeg CPU · host share',Running?s.CPU:s.PeakCPU)
+ meter(peak+s.GPUName,Running?s.GPU:s.PeakGPU)
+ const ram=Running?s.RAM:s.PeakRAM
+ stat(peak+'FFmpeg memory',ram>0?ram.toFixed(0)+' MiB':'Unavailable')
+ stat('Frames',s.Frames+' · '+(s.Frames/s.Elapsed).toFixed(1)+' fps')
+ stat('Encoding time',s.Elapsed.toFixed(1)+' s · '+speed.toFixed(2)+'×')
+ stat('Output',s.MiB.toFixed(2)+' MiB')
+ box.append(title,bar('Encoding progress',percent),grid)
 }

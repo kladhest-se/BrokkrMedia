@@ -12,6 +12,7 @@ import (
 )
 
 type benchmark struct {
+	Live    benchStats
 	Running bool
 	Stage   string
 	Results []string
@@ -71,6 +72,7 @@ func (w *Worker) runBenchmark(ctx context.Context, base, path string, youtube bo
 			}
 			title := label + " · " + mode
 			d.Lock()
+			d.Bench.Live = benchStats{}
 			d.Bench.Stage = title
 			d.Unlock()
 			attempt, cancel := context.WithTimeout(ctx, 2*time.Minute)
@@ -83,6 +85,10 @@ func (w *Worker) runBenchmark(ctx context.Context, base, path string, youtube bo
 				return
 			}
 			d.Lock()
+			if ok {
+				d.Bench.Live.Verified = true
+				msg += d.Bench.Live.summary()
+			}
 			d.Bench.Results = append(d.Bench.Results, title+" · "+msg)
 			d.Unlock()
 			if ok {
@@ -148,7 +154,7 @@ func (w *Worker) runBenchmark(ctx context.Context, base, path string, youtube bo
 		start := time.Now()
 		name, msg := downloadSample(ctx, dir, tool, func(size int64) {
 			d.Lock()
-			d.Bench.Stage = fmt.Sprintf("Downloading 4K video with yt-dlp · %.1f MiB received", float64(size)/(1<<20))
+			d.Bench.Stage = fmt.Sprintf("Downloading 4K video with yt-dlp · %.1f MiB received · %.1f MiB/s average", float64(size)/(1<<20), float64(size)/(1<<20)/time.Since(start).Seconds())
 			d.Unlock()
 		})
 		source := "YouTube 4K video only · first 30 seconds"
@@ -222,19 +228,19 @@ func (w *Worker) measure(ctx context.Context, f *os.File, args []string, device 
 	defer os.Remove(name)
 	start := time.Now()
 	if f != nil {
-		e = w.encode(ctx, f, name, append(args, "-t", "30"), device, seconds, func(result) {})
+		e = w.measured(ctx, encodeCommand(ctx, f, name, append(args, "-t", "30"), device), device, seconds)
 	} else {
 		size := "1920x1080"
 		if strings.Contains(strings.Join(args, " "), "hvc1") {
 			size = "3840x2160"
 		}
-		opts := []string{"-nostdin", "-v", "error", "-xerror"}
+		opts := []string{"-nostdin", "-v", "error", "-xerror", "-progress", "pipe:1"}
 		opts = append(opts, device.input()...)
 		opts = append(opts, "-f", "lavfi", "-i", "testsrc2=size="+size+":rate=30")
 		opts = append(opts, args...)
 		cmd := exec.CommandContext(ctx, mediaTool("ffmpeg"), append(opts, "-frames:v", "900", "-movflags", "+faststart", "-y", name)...)
 		device.configure(cmd)
-		e = cmd.Run()
+		e = w.measured(ctx, cmd, device, seconds)
 	}
 	elapsed := time.Since(start).Seconds()
 	if e != nil {

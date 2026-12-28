@@ -142,7 +142,7 @@ func (a accelerator) hardware(args []string) []string {
 	}
 	return nil
 }
-func (w *Worker) encode(ctx context.Context, f *os.File, path string, args []string, target accelerator, dur float64, send func(result)) error {
+func encodeCommand(ctx context.Context, f *os.File, path string, args []string, target accelerator) *exec.Cmd {
 	f.Seek(0, 0)
 	opts := []string{"-nostdin", "-v", "error", "-xerror", "-progress", "pipe:1"}
 	opts = append(opts, target.input()...)
@@ -151,6 +151,11 @@ func (w *Worker) encode(ctx context.Context, f *os.File, path string, args []str
 	cmd := exec.CommandContext(ctx, mediaTool("ffmpeg"), append(opts, "-movflags", "+faststart", "-y", path)...)
 	target.configure(cmd)
 	cmd.ExtraFiles = []*os.File{f}
+	return cmd
+}
+
+func (w *Worker) encode(ctx context.Context, f *os.File, path string, args []string, target accelerator, dur float64, send func(result)) error {
+	cmd := encodeCommand(ctx, f, path, args, target)
 	pipe, e := cmd.StdoutPipe()
 	if e != nil {
 		return e
