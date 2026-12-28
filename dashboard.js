@@ -106,6 +106,7 @@ function render(x){
  if(x.Series){drawHistory(x.Series);chartTime=Date.now()}
  $('pause').textContent=paused?'Resume queue':'Pause queue'
  $('count').textContent=q.Queue?.length||0
+ for(const button of document.querySelectorAll('[data-clear-waiting]'))button.disabled=!q.Queue?.length
  $('clock').textContent=x.Time
  $('paired').textContent=apps.filter(([,a])=>a.Paired).length
  jobs('active',running,paused?'Queue paused':'No active job')
@@ -301,6 +302,7 @@ async function send(Op,data={}){
   }
   signedIn(true)
   if(requestRevision===revision)render(x)
+  if(Op==='clearWaiting')toast(x.Warning||'Waiting jobs cleared. Clients will receive a cancellation.',!!x.Warning)
   if(editorOps.includes(Op)){
    if(Op==='schedule'&&x.Warning)throw Error(x.Warning)
    drawer.close()
@@ -489,6 +491,11 @@ $('access').onsubmit=e=>{
 $('older').onclick=()=>{if(!busy){offset+=100;send('status')}}
 $('newer').onclick=()=>{if(!busy){offset=Math.max(0,offset-100);send('status')}}
 $('logout').onclick=()=>send('logout')
+for(const button of document.querySelectorAll('[data-clear-waiting]')){
+ button.onclick=()=>{
+  if(confirm('Clear all waiting scans and conversions for every client, including hidden results? Running jobs will continue. Media files and job history will be kept.'))send('clearWaiting')
+ }
+}
 $('pause').onclick=()=>send(paused?'resume':'pause')
 $('copyKey').onclick=async()=>{
  try{await navigator.clipboard.writeText($('keyValue').value);$('copyKey').textContent='Copied'}

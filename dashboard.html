@@ -30,9 +30,9 @@
 <div class="row"><h1>Conversion queue</h1><button id="pause"></button></div>
 <div class="stats"><article><small>WORKER</small><strong id="state"></strong></article><article><small>WAITING</small><strong id="count"></strong></article><article><small>PAIRED CLIENTS</small><strong id="paired"></strong></article></div>
 <h2>Active jobs</h2><div id="active"></div>
-<h2>Waiting jobs</h2><div id="waiting"></div><p>Only jobs submitted to this worker appear here. Pausing lets the current job finish.</p>
+<div class="row"><h2>Waiting jobs</h2><button class="danger" data-clear-waiting disabled>Clear waiting jobs</button></div><div id="waiting"></div><p>Only jobs submitted to this worker appear here. Pausing lets the current job finish.</p>
 </section>
-<section hidden id="jobs"><h1>Jobs</h1>
+<section hidden id="jobs"><div class="row"><h1>Jobs</h1><button class="danger" data-clear-waiting disabled>Clear waiting jobs</button></div>
 <div class="subtabs" id="filters" role="group" aria-label="Job status">
 <button data-filter="" aria-pressed="true">All</button><button data-filter="Pending">Pending</button><button data-filter="Working">Working</button><button data-filter="Sent">Success</button><button data-filter="Failed">Failed</button><button data-filter="Skipped">Skipped</button><button data-filter="Cancelled">Cancelled</button><button data-filter="Interrupted">Interrupted</button><button data-filter="Expired">Expired</button></div>
 <label>Find by filename<input type="search" id="findJob" maxlength="120"></label>

@@ -35,6 +35,8 @@ type entry struct {
 	Seen, Started, Finished, Size, Output int64
 }
 type ledger struct {
+	// Job keys include the authenticated client. Keep a one-shot reply across restarts.
+	CancelReplies  map[string]int64 `json:",omitempty"`
 	Permissions    permissions
 	YouTubeDelay   *int
 	Accelerator    string
@@ -126,6 +128,11 @@ func (d *dashboard) record(j entry) {
 }
 func (d *dashboard) prune() {
 	now := time.Now().Unix()
+	for id, until := range d.CancelReplies {
+		if until <= now {
+			delete(d.CancelReplies, id)
+		}
+	}
 	keep := d.Queue[:0]
 	for _, j := range d.Queue {
 		if now-j.Seen > 90 {
@@ -151,12 +158,20 @@ func jobKey(app string, q request) string {
 func (d *dashboard) begin(app string, q request, stop context.CancelFunc, allowed bool) (*entry, result) {
 	d.Lock()
 	defer d.Unlock()
+	if q.noQueue && d.scanWaiters[jobKey(app, q)] != nil {
+		return nil, result{State: "Waiting", Detail: "Already queued"}
+	}
 	return d.beginLocked(app, q, stop, allowed)
 }
 func (d *dashboard) beginLocked(app string, q request, stop context.CancelFunc, allowed bool) (*entry, result) {
 	d.prune()
 	now := time.Now().Unix()
 	key := jobKey(app, q)
+	if d.CancelReplies[key] > now {
+		delete(d.CancelReplies, key)
+		d.persist()
+		return nil, result{State: "Cancelled", Detail: "Removed from queue by administrator"}
+	}
 	if d.Running[key] != nil {
 		return nil, result{State: "Waiting", Detail: "Already running"}
 	}
@@ -255,8 +270,31 @@ func (d *dashboard) finish(j *entry, interrupted bool) {
 
 const cookieName = "__Host-brokkr"
 
+// Remove waiting jobs immediately. A connected scan wakes on its own
+// channel. Other clients receive the cancellation on their next submission.
+func (d *dashboard) removeWaiting(j entry) {
+	j.State = "Cancelled"
+	j.Detail = "Removed from queue by administrator"
+	d.record(j)
+	if d.CancelReplies == nil {
+		d.CancelReplies = make(map[string]int64)
+	}
+	d.CancelReplies[j.ID] = time.Now().Add(24 * time.Hour).Unix()
+	if ch := d.scanWaiters[j.ID]; ch != nil {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+}
+
 func (d *dashboard) action(op, id string, from, until int) error {
 	switch op {
+	case "clearWaiting":
+		for _, j := range d.Queue {
+			d.removeWaiting(j)
+		}
+		d.Queue = nil
 	case "pause", "resume":
 		d.Paused = op == "pause"
 	case "schedule":
@@ -275,7 +313,8 @@ func (d *dashboard) action(op, id string, from, until int) error {
 				continue
 			}
 			if op == "cancel" {
-				d.Queue[i].State = "Cancelled"
+				d.removeWaiting(j)
+				d.Queue = append(d.Queue[:i], d.Queue[i+1:]...)
 			} else {
 				copy(d.Queue[1:i+1], d.Queue[:i])
 				d.Queue[0] = j
@@ -629,11 +668,15 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 			d.cancelBench()
 		}
 	} else if input.Op != "status" && input.Op != "login" {
+		count := len(d.Queue)
 		if e := d.action(input.Op, input.ID, input.From, input.Until); e != nil {
 			http.Error(out, e.Error(), 409)
 			return
 		}
 		d.persist()
+		if input.Op == "clearWaiting" {
+			w.events.record(event{Level: "INFO", Message: fmt.Sprintf("Cleared %d waiting jobs", count)})
+		}
 	}
 	last, events := w.events.snapshot(input.IncludeLogs)
 	clients := map[string]any{}
@@ -644,6 +687,7 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 	cert, _ := os.ReadFile("server.der")
 	h.Set("Content-Type", "application/json")
 	view := d.ledger
+	view.CancelReplies = nil
 	var series []bucket
 	count := d.stats.Jobs
 	if input.Period != "" && d.db != nil {
