@@ -40,7 +40,8 @@ func (c counters) busy(prev counters) *float64 {
 // Keep each device separate, including GPUs that cannot encode both codecs.
 func (w *Worker) monitorUsage() {
 	prev := readCPU()
-	tick := time.NewTicker(10 * time.Second)
+	last := prev
+	tick := time.NewTicker(3 * time.Second)
 	defer tick.Stop()
 	nv := false
 	for _, a := range w.cards {
@@ -51,8 +52,9 @@ func (w *Worker) monitorUsage() {
 	for {
 		sums := map[string]float64{}
 		counts := map[string]int{}
-		for range 6 {
+		for range 20 {
 			<-tick.C
+			live := bucket{GPUs: map[string]float64{}}
 			var readings map[string]float64
 			if nv {
 				_, readings = nvidiaSnapshot()
@@ -67,10 +69,17 @@ func (w *Worker) monitorUsage() {
 					value, ok = float64(n), err == nil && n >= 0 && n <= 100
 				}
 				if ok {
+					live.GPUs[a.Label] = value
 					sums[a.Label] += value
 					counts[a.Label]++
 				}
 			}
+			current := readCPU()
+			live.CPU = current.busy(last)
+			last = current
+			w.ui.Lock()
+			w.ui.live = live
+			w.ui.Unlock()
 		}
 		current := readCPU()
 		samples := map[string]float64{}
@@ -80,8 +89,10 @@ func (w *Worker) monitorUsage() {
 		for label, sum := range sums {
 			samples[label] = sum / float64(counts[label])
 		}
-		if err := w.ui.saveUsage(time.Now().Unix(), samples); err != nil {
-			log.Print("Saving usage: ", err)
+		if w.ui.db != nil {
+			if err := w.ui.saveUsage(time.Now().Unix(), samples); err != nil {
+				log.Print("Saving usage: ", err)
+			}
 		}
 		prev = current
 	}

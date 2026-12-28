@@ -101,3 +101,7 @@ With sign-in disabled anyone who can reach the dashboard can reveal saved keys. 
 ### Connection and job logs
 
 Open **Logs** to filter the latest 250 events by severity and client. **Clients → Last connected** shows the most recent authenticated API request, including background status checks. Both views reset on service restart. Follow the service journal with `journalctl -fu brokkrmedia` for live messages. Repeated status polls update the timestamp silently until five minutes of inactivity. **Test and save** logs a successful connection test and, when shared delivery is configured, a storage check. A test does not enqueue a conversion.
+
+### Live performance
+
+Overview samples host CPU and available GPU device counters every three seconds. These include other processes and may not reflect dedicated video engine activity. Missing sensors show as unavailable. Active encoding cards in Overview and Jobs report FFmpeg progress, source size, bytes written, encoder, elapsed time, video position, frame rate and speed. Estimated remaining time covers encoding only. Verification, MP4 finalization and delivery can take additional time. VAAPI and NVENC accelerate video encoding while decoding runs on the CPU. A video encoder of `copy` means the video stream is preserved.

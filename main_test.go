@@ -47,7 +47,16 @@ func TestConversion(t *testing.T) {
 	w := Worker{Config: Config{Encoder: "cpu"}}
 	var buf bytes.Buffer
 	var x result
-	e = w.run(context.Background(), request{Op: "convert", Path: name}, f, &buf, func(y result) { x = y })
+	var latest *encodeStats
+	e = w.run(context.Background(), request{Op: "convert", Path: name}, f, &buf, func(y result) {
+		x = y
+		if y.metrics != nil {
+			latest = y.metrics
+		}
+	})
+	if latest == nil || latest.Encoder != "libx264" || latest.Duration <= 0 || latest.Position <= 0 || latest.Bytes <= 0 {
+		t.Fatalf("missing FFmpeg statistics: %+v", latest)
+	}
 	if e != nil || x.State != "Ready" || x.Size != int64(buf.Len()) {
 		t.Fatal(e, x)
 	}
@@ -104,5 +113,28 @@ func TestPrivateMediaTools(t *testing.T) {
 		if _, err := exec.LookPath(mediaTool(name)); err == nil {
 			t.Fatal("missing tool accepted", name)
 		}
+	}
+}
+
+func TestEncodingStats(t *testing.T) {
+	s := encodeStats{Duration: 600}
+	for _, line := range []string{"fps= 42.50", "speed=1.5x", "total_size=1048576", "out_time_us=120000000"} {
+		if s.read(line) {
+			t.Fatal(line)
+		}
+	}
+	if !s.read("progress=continue") || s.FPS != 42.5 || s.Speed != 1.5 || s.Bytes != 1048576 || s.Position != 120 {
+		t.Fatal(s)
+	}
+	s.read("speed=N/A")
+	s.read("fps=NaN")
+	if s.FPS != 0 || s.Speed != 0 {
+		t.Fatal(s)
+	}
+	var d dashboard
+	j := entry{Detail: "AV1 to HEVC"}
+	d.progress(&j, result{State: "Encoding", metrics: &s})
+	if j.Detail == "" || j.Encoding == nil {
+		t.Fatal(j)
 	}
 }

@@ -30,6 +30,7 @@ var script []byte
 var style []byte
 
 type entry struct {
+	Encoding                              *encodeStats `json:",omitempty"`
 	ID, Client, File, Op, State, Detail   string
 	Percent                               int
 	Seen, Started, Finished, Size, Output int64
@@ -49,6 +50,7 @@ type ledger struct {
 	Queue, History []entry
 }
 type dashboard struct {
+	live        bucket
 	scanWaiters map[string]chan struct{}
 	youtubeLast time.Time
 	queueFile   string
@@ -243,7 +245,12 @@ func (d *dashboard) progress(j *entry, x result) {
 		return
 	}
 	j.State = x.State
-	j.Detail = x.Detail
+	if x.metrics != nil {
+		j.Encoding = x.metrics
+	}
+	if x.Detail != "" || x.State != "Encoding" {
+		j.Detail = x.Detail
+	}
 	j.Percent = x.Percent
 	if x.State == "Ready" {
 		j.State = "Sending"
@@ -708,7 +715,7 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 	}
 	selected := w.selected()
 	json.NewEncoder(out).Encode(map[string]any{
-		"Events": events, "Series": series, "Matches": count, "Stats": d.stats, "Benchmark": d.Bench,
+		"Usage": d.live, "ServerTime": now.Unix(), "Events": events, "Series": series, "Matches": count, "Stats": d.stats, "Benchmark": d.Bench,
 		"Jobs": view, "Clients": clients, "Mappings": w.Roots, "Certificate": base64.RawURLEncoding.EncodeToString(cert), "WorkerID": w.workerID, "StorageRoot": w.storageRoot(), "BaseDir": w.BaseDir, "Work": w.WorkDir, "Cards": w.cards,
 		"Selected": selected.Label, "Device": selected.Device, "Mode": selected.Mode,
 		"Encoders": d.encoderInfo, "Time": now.Format("15:04 MST"), "Warning": d.lastError,

@@ -57,6 +57,7 @@ type request struct {
 	Size, Modified int64
 }
 type result struct {
+	metrics         *encodeStats
 	JobID           string `json:",omitempty"`
 	Position        int    `json:",omitempty"`
 	File            string
@@ -152,9 +153,7 @@ func main() {
 	}
 	w.discover()
 	w.loadDashboard()
-	if w.ui.db != nil {
-		go w.monitorUsage()
-	}
+	go w.monitorUsage()
 	w.keys = map[string][32]byte{}
 	for app := range w.Roots {
 		if !validClient(app) {

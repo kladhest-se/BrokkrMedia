@@ -114,3 +114,12 @@ body:has(#drawer[open]){overflow:hidden}
 #events [data-level=WARN] small{color:#ffd185}
 #events [data-level=ERROR] small{color:#ffa7a0}
 #events span{display:block;font-size:14px}
+#hostMeters,.jobMetrics{display:grid;gap:14px;font-variant-numeric:tabular-nums}
+#hostMeters{grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));margin-top:14px}
+#hostMeters>div{background:#192533;border:1px solid var(--edge);border-radius:13px;padding:14px 21px;overflow-wrap:anywhere}
+#hostMeters span{color:var(--cyan);font-weight:700}
+#hostMeters progress,.encodingInfo progress{display:block;margin-top:10px;height:12px}
+.encodingInfo{flex:1 1 420px}
+.jobMetrics{grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:10px 16px;margin-top:14px;border-top:1px solid var(--edge);padding-top:10px}
+.jobMetrics span{margin:0 0 2px;font-size:13px}
+.jobMetrics b{font-size:14px}

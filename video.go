@@ -75,7 +75,7 @@ func (x info) tracks() (v, a stream) {
 func plan(x info, path string) (result, []string) {
 	v, a := x.tracks()
 	skip := func(reason string) (result, []string) { return result{State: "Skipped", Detail: reason}, nil }
-	if v.Width <= 0 || v.Height <= 0 || v.Disposition.Cover != 0 || x.duration() <= 0 {
+	if v.Width <= 0 || v.Height <= 0 || v.Disposition.Cover != 0 || x.duration() <= 0 || math.IsNaN(x.duration()) || math.IsInf(x.duration(), 0) {
 		return skip("Missing video or duration")
 	}
 	expected := 1
@@ -155,7 +155,7 @@ func encodeCommand(ctx context.Context, f *os.File, path string, args []string, 
 	return cmd
 }
 
-func (w *Worker) encode(ctx context.Context, f *os.File, path string, args []string, target accelerator, dur float64, send func(result)) error {
+func (w *Worker) encode(ctx context.Context, f *os.File, path string, args []string, target accelerator, dur float64, fallback bool, send func(result)) error {
 	cmd := encodeCommand(ctx, f, path, args, target)
 	pipe, e := cmd.StdoutPipe()
 	if e != nil {
@@ -165,15 +165,21 @@ func (w *Worker) encode(ctx context.Context, f *os.File, path string, args []str
 		return e
 	}
 	scan := bufio.NewScanner(pipe)
-	last := -1
+	stats := encodeStats{Duration: dur, Fallback: fallback}
+	for i, arg := range args {
+		if arg == "-c:v" && i+1 < len(args) {
+			stats.Encoder = args[i+1]
+			break
+		}
+	}
+	report := func() {
+		snapshot := stats
+		send(result{State: "Encoding", Percent: int(min(99, 100*stats.Position/dur)), metrics: &snapshot})
+	}
+	report()
 	for scan.Scan() {
-		if s, ok := strings.CutPrefix(scan.Text(), "out_time_us="); ok {
-			us, _ := strconv.ParseFloat(s, 64)
-			p := max(0, min(99, int(us/10000/dur)))
-			if last != p {
-				send(result{State: "Encoding", Percent: p})
-				last = p
-			}
+		if stats.read(scan.Text()) {
+			report()
 		}
 	}
 	return cmd.Wait()
@@ -201,7 +207,7 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 	hw := target.hardware(args)
 	if hw != nil && target.Mode != "cpu" {
 		q.events.encoding(hw)
-		e = w.encode(ctx, f, name, hw, target, src.duration(), send)
+		e = w.encode(ctx, f, name, hw, target, src.duration(), false, send)
 	} else {
 		hw = nil
 	}
@@ -210,7 +216,7 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 			q.events.write("WARN", "Hardware encoding failed · Retrying on CPU")
 		}
 		q.events.encoding(args)
-		e = w.encode(ctx, f, name, args, accelerator{Mode: "cpu"}, src.duration(), send)
+		e = w.encode(ctx, f, name, args, accelerator{Mode: "cpu"}, src.duration(), hw != nil, send)
 	}
 	if e != nil {
 		return errors.New("FFmpeg failed. Check encoders, render access and temporary space")
@@ -260,4 +266,37 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 		q.events.write("INFO", "Output delivered via HTTPS")
 	}
 	return e
+}
+
+// FFmpeg writes key=value blocks terminated by progress=continue or end.
+type encodeStats struct {
+	Encoder                        string
+	Fallback                       bool
+	Duration, Position, FPS, Speed float64
+	Bytes                          int64
+}
+
+func (s *encodeStats) read(line string) bool {
+	key, raw, ok := strings.Cut(line, "=")
+	if !ok {
+		return false
+	}
+	if key == "progress" {
+		return true
+	}
+	value, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(raw, "x")), 64)
+	if err != nil || math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
+		value = 0
+	}
+	switch key {
+	case "out_time_us":
+		s.Position = min(s.Duration, value/1e6)
+	case "fps":
+		s.FPS = value
+	case "speed":
+		s.Speed = value
+	case "total_size":
+		s.Bytes = int64(value)
+	}
+	return false
 }

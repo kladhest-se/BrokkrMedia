@@ -15,18 +15,80 @@ function line(title,detail){
  row.append(info)
  return row
 }
+let jobClients={},serverTime=0
+function fileSize(bytes){
+ const unit=Math.min(4,Math.max(0,Math.floor(Math.log2(bytes)/10)))
+ return (bytes/1024**unit).toFixed(unit?2:0)+' '+['B','KiB','MiB','GiB','TiB'][unit]
+}
+function clockSpan(seconds){
+ const t=Math.max(0,Math.round(seconds))
+ return [Math.floor(t/3600),Math.floor(t/60)%60,t%60].map(n=>String(n).padStart(2,'0')).join(':')
+}
+function hostMeters(x){
+ const box=$('hostMeters')
+ box.replaceChildren()
+ function meter(title,value){
+  const card=element('div',''),head=element('div','')
+  head.className='row'
+  const valid=Number.isFinite(value)
+  head.append(element('b',title),element('span',valid?Math.round(value)+'%':'Unavailable'))
+  card.append(head)
+  if(valid){
+   const bar=document.createElement('progress')
+   bar.setAttribute('aria-label',title)
+   bar.max=100;bar.value=value
+   card.append(bar)
+  }
+  box.append(card)
+ }
+ meter('Host CPU',x.Usage?.CPU)
+ const cards=(x.Cards||[]).filter(c=>c.ID&&c.Mode!=='cpu')
+ for(const card of cards)meter('GPU · '+card.Label,x.Usage?.GPUs?.[card.Label])
+ if(!cards.length)meter('GPU',null)
+}
+function jobMetrics(info,j){
+ const s=j.Encoding
+ const grid=element('div','')
+ grid.className='jobMetrics'
+ function stat(label,value){
+  const cell=element('div','')
+  cell.append(element('span',label),element('b',value))
+  grid.append(cell)
+ }
+ if(j.Size>0)stat('Source',fileSize(j.Size))
+ if(j.Output>0)stat('Output',fileSize(j.Output))
+ else if(s?.Bytes>0)stat('Written',fileSize(s.Bytes))
+ if(j.Started)stat(j.Finished?'Elapsed time':'Elapsed',clockSpan((j.Finished||serverTime)-j.Started))
+ if(s){
+  stat('Video encoder',s.Encoder+(s.Fallback?' · CPU fallback':''))
+  stat('Video time',clockSpan(s.Position)+' / '+clockSpan(s.Duration))
+  if(s.FPS>0)stat('Frame rate',s.FPS.toFixed(1)+' fps')
+  if(s.Speed>0){
+   stat('Speed',s.Speed.toFixed(2)+'×')
+   if(j.State==='Encoding'&&s.Position>0&&s.Duration>s.Position)stat('Est. remaining',clockSpan((s.Duration-s.Position)/s.Speed))
+  }
+ }
+ if(grid.childElementCount)info.append(grid)
+}
 function jobs(target,items,empty,history=false){
  const list=$(target)
  list.replaceChildren()
  if(!items?.length){list.append(line(empty,''));return}
  for(const j of items){
-  const detail=[j.Client,j.Op,j.State,j.Detail]
+  const detail=[jobClients[j.Client]?.Name||j.Client,j.Op,j.State,j.Detail]
+  if(j.State!=='Encoding'&&j.Size>0)detail.push(fileSize(j.Size))
+  if(j.Output>0)detail.push('Output '+fileSize(j.Output))
+  if(j.Finished&&j.Started)detail.push(clockSpan(j.Finished-j.Started))
+  if(j.Finished&&j.Encoding)detail.push(j.Encoding.Encoder)
   if(j.Finished)detail.push(new Date(j.Finished*1000).toLocaleString())
   if(j.State==='Encoding')detail.push(j.Percent+'%')
   const row=line(j.File,detail.filter(Boolean).join(' · '))
   if(j.State==='Encoding'){
    const bar=document.createElement('progress')
+   bar.setAttribute('aria-label','Encoding progress')
    bar.max=100;bar.value=j.Percent;row.firstChild.append(bar)
+   row.firstChild.className='encodingInfo'
+   jobMetrics(row.firstChild,j)
   }
   function button(label,op){
    const b=element('button',label)
@@ -58,6 +120,8 @@ function showEvents(){
 }
 $('severity').onchange=$('logClient').onchange=showEvents
 function render(x){
+ jobClients=x.Clients;serverTime=x.ServerTime
+ hostMeters(x)
  if(x.Events){
   recentEvents=x.Events
   const select=$('logClient'),current=select.value
