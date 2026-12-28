@@ -4,7 +4,6 @@
  "Device":"/dev/dri/renderD128",
  "From":0,
  "Until":0,
- "PlexTokenFile":"",
  "Roots":{
   "playarr":{
    "media-video-creator":"/srv/media/media-video-creator",

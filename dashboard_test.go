@@ -69,6 +69,13 @@ func TestDashboard(t *testing.T) {
 		t.Fatal("cancel")
 	}
 	d.finish(j, true)
+	w.cards = []accelerator{{ID: "cpu", Mode: "cpu", Available: true}, {ID: "disabled"}}
+	post(`{"Op":"accelerator","ID":"disabled"}`, origin, c, 400)
+	post(`{"Op":"accelerator","ID":"/tmp/unknown"}`, origin, c, 400)
+	post(`{"Op":"accelerator","ID":"cpu"}`, origin, c, 200)
+	if w.target().Mode != "cpu" {
+		t.Fatal("encoder selection")
+	}
 	post(`{"Op":"parallel","Parallel":9}`, origin, c, 400)
 	post(`{"Op":"parallel","Parallel":2}`, origin, c, 200)
 	post(`{"Op":"disableLogin"}`, origin, nil, 401)
@@ -86,7 +93,10 @@ func TestDashboard(t *testing.T) {
 	c = post(`{"Op":"login","Username":"admin","Password":"private"}`, origin, nil, 200).Result().Cookies()[0]
 	post(`{"Op":"changePassword","Password":"other","NewPassword":"example password"}`, origin, c, 403)
 	post(`{"Op":"changePassword","Password":"private","NewPassword":"short"}`, origin, c, 400)
-	post(`{"Op":"changePassword","Password":"private","NewPassword":"example password"}`, origin, c, 204)
+	other := post(`{"Op":"login","Username":"admin","Password":"private"}`, origin, nil, 200).Result().Cookies()[0]
+	fresh := post(`{"Op":"changePassword","Password":"private","NewPassword":"example password"}`, origin, c, 200).Result().Cookies()[0]
+	post(`{"Op":"status"}`, origin, fresh, 200)
+	post(`{"Op":"status"}`, origin, other, 401)
 	post(`{"Op":"status"}`, origin, c, 401)
 	post(`{"Op":"login","Username":"admin","Password":"private"}`, origin, nil, 401)
 	d.password = sum[:]

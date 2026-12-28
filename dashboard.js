@@ -1,5 +1,6 @@
 'use strict'
 const $=id=>document.getElementById(id)
+let filter='',period='24h',chartTime=0,revision=0
 let offset=0,openAccess=false,settings=null
 let timer,busy=false,paused=false
 function element(tag,text){
@@ -34,7 +35,7 @@ function jobs(target,items,empty,history=false){
    row.append(b)
   }
   if(!history&&['Checking','Encoding','Waiting'].includes(j.State)){
-   if(j.State==='Waiting'&&j!==items[0])button('Move first','first')
+   if(j.State==='Waiting'&&j!==settings.Queue[0])button('Move first','first')
    button('Cancel','cancel')
   }
   list.append(row)
@@ -47,6 +48,8 @@ function render(x){
  const running=Object.values(q.Running||{})
  $('state').textContent=paused?'Paused':running.length?running.length+' / '+q.Parallel+' running':'Idle'
  settings=q
+ settings.cards=x.Cards||[]
+ $('gpuSummary').textContent=x.Selected||'Server default'
  $('limitSummary').textContent=q.Parallel===1?'1 job at a time':q.Parallel+' jobs at a time'
  const hour=h=>String(h).padStart(2,'0')+':00'
  $('hoursSummary').textContent=q.From===q.Until?'All day':hour(q.From)+' – '+hour(q.Until)+' · Worker time'
@@ -59,16 +62,31 @@ function render(x){
  $('sent').textContent=x.Stats.Sent
  $('failed').textContent=x.Stats.Failed
  $('bytes').textContent=(x.Stats.Output/1073741824).toFixed(2)+' GiB delivered'
- $('newer').disabled=offset===0
- $('older').disabled=offset+100>=x.Stats.Jobs
- $('range').textContent=x.Stats.Jobs?(offset+1)+'–'+Math.min(offset+100,x.Stats.Jobs)+' of '+x.Stats.Jobs:'No records'
+ if(!$('jobs').hidden){
+  const count=x.Matches??x.Stats.Jobs
+  $('newer').disabled=offset===0
+  $('older').disabled=offset+100>=count
+  $('range').textContent=count?(offset+1)+'–'+Math.min(offset+100,count)+' of '+count:'No records'
+ }
+ if(x.Series){drawHistory(x.Series);chartTime=Date.now()}
  $('pause').textContent=paused?'Resume queue':'Pause queue'
  $('count').textContent=q.Queue?.length||0
  $('clock').textContent=x.Time
  $('paired').textContent=apps.filter(([,a])=>a.Paired).length
  jobs('active',running,paused?'Queue paused':'No active job')
  jobs('waiting',q.Queue,'No jobs waiting')
- jobs('log',q.History,'No activity yet',true)
+ if(!$('jobs').hidden){
+  const search=$('findJob').value.trim().toLowerCase()
+  const match=j=>j.File.toLowerCase().includes(search)
+  const pending=(q.Queue||[]).filter(j=>j.State==='Waiting'&&match(j))
+  const working=running.filter(match)
+  $('working').hidden=filter!=='Working'&&(filter!==''||!working.length)
+  $('pending').hidden=filter!=='Pending'&&(filter!==''||!pending.length)
+  $('pastJobs').hidden=['Pending','Working'].includes(filter)
+  jobs('working',working,'No matching jobs in progress')
+  jobs('pending',pending,'No matching jobs waiting')
+  jobs('log',q.History,'No matching records',true)
+ }
  $('apps').replaceChildren(...apps.map(([id,a])=>{
  const row=line(id,(a.Paired?'Paired':'Not paired')+' · '+a.Folders+' media folders')
  for(const [alias,path] of Object.entries(a.Roots||{}))row.firstChild.append(element('span',alias+' → '+path))
@@ -91,7 +109,7 @@ function render(x){
   source.onchange()
  }
  $('system').replaceChildren()
- for(const [name,value] of Object.entries({'Working directory':x.Work||'/var/cache/brokkrmedia','Encoding mode':x.Mode||'auto','Render device':x.Device,'Detected encoders':x.Encoders,'Plex activity check':x.Plex?'Enabled':'Disabled','Host time':x.Time})){
+ for(const [name,value] of Object.entries({'Working directory':x.Work||'/var/cache/brokkrmedia','Encoding mode':x.Mode||'auto','Transcoding device':x.Selected||x.Device,'Detected encoders':x.Encoders,'Host time':x.Time})){
   $('system').append(element('span',name),element('b',value))
  }
 }
@@ -100,20 +118,24 @@ function signedIn(ok){
  $('logout').hidden=!ok
  document.querySelector('main').hidden=!ok
  if(!ok){
-  offset=0;settings=null;drawer.close()
+  offset=0;settings=null;drawer.close();chartTime=0;$('findJob').value=''
   $('changePassword').reset()
   delete $('source').dataset.key; $('sample').value=''
-  for(const id of ['active','waiting','apps','log','system','results','stage','source'])$(id).replaceChildren()
+  for(const id of ['working','pending','charts','active','waiting','apps','log','system','results','stage','source'])$(id).replaceChildren()
  }
 }
 async function send(Op,data={}){
  if(busy){if(Op!=='status')setTimeout(()=>send(Op,data),150);return}
- busy=true;clearTimeout(timer)
+ refreshPending=false;busy=true;clearTimeout(timer)
  try{
-  const r=await fetch('/admin',{method:'POST',headers:{'Content-Type':'application/json','X-Brokkr':'1'},body:JSON.stringify({Op,Offset:offset,...data}),signal:AbortSignal.timeout(10000)})
+  const requestRevision=revision
+  const browsing=!$('jobs').hidden&&!['Pending','Working'].includes(filter)
+  const Filter=browsing?filter:''
+  const Period=!$('history').hidden&&Date.now()-chartTime>60000?period:''
+  const r=await fetch('/admin',{method:'POST',headers:{'Content-Type':'application/json','X-Brokkr':'1'},body:JSON.stringify({Op,Offset:browsing?offset:0,Filter,Search:browsing?$('findJob').value.trim():'',Period,...data}),signal:AbortSignal.timeout(10000)})
   if(r.status===401||r.status===204){
    signedIn(false)
-   $('error').textContent=Op==='changePassword'&&r.status===204?'Password changed. Sign in again.':Op==='login'?'Invalid username or password.':''
+   $('error').textContent=Op==='login'?'Invalid username or password.':''
    return
   }
   if(!r.ok){
@@ -129,7 +151,7 @@ async function send(Op,data={}){
    return
   }
   signedIn(true)
-  render(x)
+  if(requestRevision===revision)render(x)
   if(editorOps.includes(Op)){
    if(Op==='schedule'&&x.Warning)throw Error(x.Warning)
    drawer.close()
@@ -139,20 +161,38 @@ async function send(Op,data={}){
   const target=editorOps.includes(Op)&&drawer.open?'drawerError':$('login').hidden?'notice':'error'
   $(target).textContent=e.message||'Connection lost'
  }
- finally{if(editorOps.includes(Op))saving(false);busy=false;if($('login').hidden)timer=setTimeout(()=>send('status'),3000)}
+ finally{if(editorOps.includes(Op))saving(false);busy=false;if($('login').hidden)timer=setTimeout(()=>send('status'),refreshPending?0:3000)}
 }
 for(const id of ['from','until']){
  for(let i=0;i<24;i++)$(id).add(new Option(String(i).padStart(2,'0')+':00',i))
 }
+let refreshPending=false
+function refresh(){
+ revision++
+ if(busy)refreshPending=true
+ else send('status')
+}
+for(const group of [$('filters'),$('periods')]){
+ group.onclick=e=>{
+  if(e.target.tagName!=='BUTTON')return
+  for(const b of group.children)b.setAttribute('aria-pressed',b===e.target)
+  if(group.id==='filters'){filter=e.target.dataset.filter;offset=0}
+  else {period=e.target.dataset.period;chartTime=0;$('charts').textContent='Loading…'}
+  refresh()
+ }
+}
+let findTimer
+$('findJob').oninput=()=>{clearTimeout(findTimer);offset=0;findTimer=setTimeout(refresh,250)}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('selected',x===b))
  document.querySelectorAll('section').forEach(x=>x.hidden=x.id!==b.dataset.page)
+ if(b.dataset.page==='history'||b.dataset.page==='jobs')refresh()
 })
 $('login').onsubmit=e=>{e.preventDefault();send('login',{Username:$('username').value,Password:$('password').value});$('password').value=''}
 const drawer=$('drawer')
-const editorOps=['parallel','schedule','enableLogin','disableLogin','changePassword']
-const titles={limits:'Parallel jobs',schedule:'Conversion hours',access:'Dashboard sign-in',changePassword:'Change password'}
-const tabs=[...document.querySelectorAll('.subtabs button')]
+const editorOps=['accelerator','parallel','schedule','enableLogin','disableLogin','changePassword']
+const titles={deviceForm:'Transcoding device',limits:'Parallel jobs',schedule:'Conversion hours',access:'Dashboard sign-in',changePassword:'Change password'}
+const tabs=[...document.querySelectorAll('#settings .subtabs button')]
 tabs.forEach((tab,i)=>{
  tab.onclick=()=>{
   for(const item of tabs){
@@ -179,6 +219,15 @@ $('authMode').onchange=()=>{
 document.querySelectorAll('[data-edit]').forEach(button=>button.onclick=()=>{
  const id=button.dataset.edit
  for(const key of Object.keys(titles))$(key).hidden=key!==id
+ if(id==='deviceForm'){
+  $('gpuChoice').replaceChildren(...settings.cards.map(card=>{
+   const backend=card.ID&&card.ID!=='cpu'?' · '+card.Mode.toUpperCase():''
+   const option=new Option(card.Label+backend+(card.Available?'':' · Unavailable'),card.ID)
+   option.disabled=!card.Available
+   return option
+  }))
+  $('gpuChoice').value=settings.cards.some(a=>a.Available&&a.ID===settings.Accelerator)?settings.Accelerator:'cpu'
+ }
  $('parallel').value=settings.Parallel||1
  $('from').value=settings.From
  $('until').value=settings.Until
@@ -203,6 +252,7 @@ function saveSetting(op,data){
  send(op,data)
 }
 $('schedule').onsubmit=e=>{e.preventDefault();saveSetting('schedule',{From:+$('from').value,Until:+$('until').value})}
+$('deviceForm').onsubmit=e=>{e.preventDefault();saveSetting('accelerator',{ID:$('gpuChoice').value})}
 $('limits').onsubmit=e=>{e.preventDefault();saveSetting('parallel',{Parallel:+$('parallel').value})}
 $('changePassword').onsubmit=e=>{
  e.preventDefault()
@@ -245,3 +295,63 @@ $('bench').onsubmit=e=>{
 }
 $('stopTest').onclick=()=>send('stopBenchmark')
 send('status')
+// Treat a backdrop click like Escape, including any unsaved-edit or busy guards.
+{
+ let pressed
+ function outside(e){
+  const d=e.target
+  if(!(d instanceof HTMLDialogElement)||!d.open)return
+  const r=d.getBoundingClientRect()
+  if(r.right>=document.documentElement.clientWidth-1 && r.left>0 &&
+     (e.clientX<r.left||e.clientY<r.top||e.clientY>=r.bottom))return d
+ }
+ document.addEventListener('pointerdown',e=>{pressed=outside(e)},true)
+ document.addEventListener('click',e=>{
+  const d=pressed
+  pressed=null
+  if(!d||outside(e)!==d)return
+  if(d.requestClose)d.requestClose()
+  else if(d.dispatchEvent(new Event('cancel',{cancelable:true})))d.close()
+ },true)
+}
+
+function drawHistory(data){
+ const panel=$('charts')
+ panel.replaceChildren()
+ const stamp=t=>new Date(t*1000).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})
+ const bytes=n=>n>=1073741824?(n/1073741824).toFixed(2)+' GiB':(n/1048576).toFixed(1)+' MiB'
+ const names=[...new Set(data.flatMap(x=>Object.keys(x.GPUs||{})))].sort()
+ if(!names.length)names.push('GPU busy')
+ const metrics=Object.entries({Jobs:'Recorded jobs',Sent:'Successful transfers',Failed:'Failed jobs',Bytes:'Delivered',CPU:'Host CPU'})
+ for(const title of names)metrics.push(['GPU',title])
+ for(const [key,title] of metrics){
+  const read=x=>key==='GPU'?x.GPUs?.[title]:x[key]
+  const usage=key==='CPU'||key==='GPU'
+  const values=data.map(read).filter(n=>n!=null)
+  const max=usage?100:Math.max(1,...values)
+  const sum=values.reduce((a,b)=>a+b,0)
+  const format=n=>n==null?'No data':usage?n.toFixed(1)+'%':key==='Bytes'?bytes(n):n.toLocaleString()
+  const card=element('article',''),bars=element('div',''),axis=element('div','')
+  bars.className='bars '+key
+  axis.className='row axis'
+  card.append(element('small',title),element('strong',!values.length?'Unavailable':usage?format(sum/values.length)+' avg · '+format(Math.max(...values))+' peak':format(sum)))
+  const hint=usage?'Average and peak of interval averages':'Total for selected period'
+  const detail=element('span',hint)
+  for(const x of data){
+   const bar=element('button','')
+   const text=stamp(x.Start)+' – '+stamp(x.End)+' · '+format(read(x))
+   bar.setAttribute('aria-label',text)
+   bar.onfocus=bar.onmouseenter=bar.onclick=()=>detail.textContent=text
+   bar.onblur=bar.onmouseleave=()=>detail.textContent=hint
+   if(read(x)!=null){
+    const fill=element('i','')
+    fill.style.height=(100*read(x)/max)+'%'
+    bar.append(fill)
+   }
+   bars.append(bar)
+  }
+  axis.append(element('span',stamp(data[0].Start)),element('span',stamp(data.at(-1).End)))
+  card.append(bars,axis,detail)
+  panel.append(card)
+ }
+}

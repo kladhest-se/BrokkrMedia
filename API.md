@@ -29,3 +29,15 @@ Closing the connection cancels work. Requests have a 12-hour limit. The worker d
 ## Optional shared delivery
 
 For a configured Finished directory send Shared=true with convert. Ready then includes File, a relative MP4 basename, with Size and Digest and no binary body. Verify the copy before import, then remove it from that client's isolated folder. To test a mapping, create a file named .probe- followed by a random 26-character uppercase base32 token, containing exactly that token. Send Op=test, Shared=true and the token as Probe. Require Connected with File equal to the token and remove your probe. Cancelled is terminal. Retry Waiting within 90 seconds to retain the queue entry. The dashboard persists submitted waiting requests and history. Clients keep responsibility for retries and final import.
+
+## Worker capacity
+
+Send GET /v1/status with the same TLS and client headers as /v1/job. Use the optional query parameters op=scan or op=convert (default), root=alias to check a mapping, and shared=1 to require a configured finished directory.
+
+```json
+{"Parallel":3,"Running":1,"Waiting":0,"FreeSlots":2,"Busy":false,"Paused":false,"Benchmarking":false,"Allowed":true,"Reason":""}
+```
+
+FreeSlots reports immediately available slots for new work. It drops to zero during pauses, benchmarks, closed conversion hours, and queued work with priority. Scans ignore conversion hours. No job names or paths are returned.
+
+Status is a snapshot. Send the optional X-Brokkr-Queue header with value skip on a new POST /v1/job to avoid adding a waiting entry if another client takes the slot first. A Waiting reply allows a later capacity check. Keep an accepted stream on its original worker. Never automatically resubmit an ambiguous transfer failure to another worker.

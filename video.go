@@ -123,33 +123,33 @@ func plan(x info, path string) (result, []string) {
 	}
 	return result{State: "Eligible", Detail: detail, Height: v.Height}, args
 }
-func hardware(args []string) []string {
+func hardware(args []string) []string { return accelerator{}.hardware(args) }
+func (a accelerator) hardware(args []string) []string {
 	for i, s := range args {
 		if s == "libx264" || s == "libx265" {
-			codec := "h264_vaapi"
+			codec := "h264"
 			if s == "libx265" {
-				codec = "hevc_vaapi"
+				codec = "hevc"
 			}
 			j := i
 			for args[j] != "-c:a" {
 				j++
 			}
 			out := append([]string{}, args[:i-1]...)
-			out = append(out, "-vf", "format=nv12,hwupload", "-c:v", codec, "-qp", "23")
+			out = append(out, a.video(codec)...)
 			return append(out, args[j:]...)
 		}
 	}
 	return nil
 }
-func (w *Worker) encode(ctx context.Context, f *os.File, path string, args []string, hw bool, dur float64, send func(result)) error {
+func (w *Worker) encode(ctx context.Context, f *os.File, path string, args []string, target accelerator, dur float64, send func(result)) error {
 	f.Seek(0, 0)
 	opts := []string{"-nostdin", "-v", "error", "-xerror", "-progress", "pipe:1"}
-	if hw {
-		opts = append(opts, "-vaapi_device", w.Device)
-	}
+	opts = append(opts, target.input()...)
 	opts = append(opts, sourceArgs()...)
 	opts = append(opts, args...)
 	cmd := exec.CommandContext(ctx, mediaTool("ffmpeg"), append(opts, "-movflags", "+faststart", "-y", path)...)
+	target.configure(cmd)
 	cmd.ExtraFiles = []*os.File{f}
 	pipe, e := cmd.StdoutPipe()
 	if e != nil {
@@ -190,14 +190,15 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 	name := tmp.Name()
 	tmp.Close()
 	defer os.Remove(name)
-	hw := hardware(args)
-	if hw != nil && w.Encoder != "cpu" {
-		e = w.encode(ctx, f, name, hw, true, src.duration(), send)
+	target := w.target()
+	hw := target.hardware(args)
+	if hw != nil && target.Mode != "cpu" {
+		e = w.encode(ctx, f, name, hw, target, src.duration(), send)
 	} else {
 		hw = nil
 	}
-	if hw == nil || e != nil && w.Encoder != "vaapi" && ctx.Err() == nil {
-		e = w.encode(ctx, f, name, args, false, src.duration(), send)
+	if hw == nil || e != nil && target.Mode != "vaapi" && target.Mode != "nvenc" && ctx.Err() == nil {
+		e = w.encode(ctx, f, name, args, accelerator{Mode: "cpu"}, src.duration(), send)
 	}
 	if e != nil {
 		return errors.New("FFmpeg failed. Check encoders, render access and temporary space")

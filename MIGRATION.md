@@ -10,6 +10,6 @@ sudo /usr/local/sbin/brokkrmediactl check
 sudo systemctl enable --now brokkrmedia
 ```
 
-Migration copies the original configuration, certificate, key and credential hashes on the same host. Keep the same address and port. Skip pairing commands to keep existing credentials. Verify the new brokkrmedia user can access media and any Plex token file. The installer copies an existing private FFmpeg pair from /opt/brokkrmedia/bin into /opt/brokkrmedia/tools or downloads a verified pair if needed. Verify both client connections before resuming jobs. Third-party clients using migrated certificates should keep the original TLS name transcodejetty.
+Migration copies the original configuration, certificate, key and credential hashes on the same host. Keep the same address and port. Skip pairing commands to keep existing credentials. Verify the new brokkrmedia user can access media. The installer copies an existing private FFmpeg pair from /opt/brokkrmedia/bin into /opt/brokkrmedia/tools or downloads a verified pair if needed. Verify both client connections before resuming jobs. Third-party clients using migrated certificates should keep the original TLS name transcodejetty.
 
 The old files remain in place. To roll back before changing credentials, disable and stop brokkrmedia and enable and start transcodejetty.

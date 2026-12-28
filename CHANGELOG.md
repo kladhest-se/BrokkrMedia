@@ -6,7 +6,7 @@
 
 - Pair clients over HTTPS with separate credentials and media folders.
 - Scan files for compatibility and convert eligible videos to MP4 with H.264 or HEVC and AAC.
-- Use CPU or VAAPI hardware encoding and schedule conversions around Plex activity.
+- Choose CPU, VAAPI or NVENC encoding. Set conversion hours independently of media playback.
 - Stream progress and verified output back to the client.
 - Manage jobs and schedules in an authenticated HTTPS dashboard and hand off finished videos through shared folders.
 - Approve browser registration requests from PlayArr and PodArr.

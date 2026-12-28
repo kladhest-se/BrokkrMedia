@@ -34,6 +34,7 @@ type entry struct {
 	Seen, Started, Finished, Size, Output int64
 }
 type ledger struct {
+	Accelerator    string
 	OpenAccess     bool
 	Paused         bool
 	From, Until    int
@@ -141,7 +142,8 @@ func (d *dashboard) begin(app string, q request, stop context.CancelFunc, allowe
 	for i < len(d.Queue) && d.Queue[i].ID != key {
 		i++
 	}
-	if i == len(d.Queue) {
+	newRequest := i == len(d.Queue)
+	if newRequest {
 		if len(d.Queue) >= 256 {
 			return nil, result{State: "Waiting", Detail: "Queue full"}
 		}
@@ -160,14 +162,14 @@ func (d *dashboard) begin(app string, q request, stop context.CancelFunc, allowe
 	case d.Paused:
 		reason = "Paused by administrator"
 	case !allowed:
-		reason = "Outside schedule or Plex busy"
+		reason = "Outside conversion hours"
 	case d.Bench.Running:
 		reason = "Benchmark running"
 	case len(d.Running) >= max(1, d.Parallel):
 		reason = "Worker busy"
 	default:
 		for _, prior := range d.Queue[:i] {
-			if prior.State != "Cancelled" && prior.Detail != "Outside schedule or Plex busy" && now-prior.Seen < 25 {
+			if prior.State != "Cancelled" && prior.Detail != "Outside conversion hours" && now-prior.Seen < 25 {
 				reason = "Queued"
 				break
 			}
@@ -175,6 +177,10 @@ func (d *dashboard) begin(app string, q request, stop context.CancelFunc, allowe
 	}
 	j.Detail = reason
 	if reason != "" {
+		if q.noQueue && newRequest {
+			d.Queue = d.Queue[:i]
+			return nil, result{State: "Waiting", Detail: reason}
+		}
 		d.Queue[i] = j
 		d.persist()
 		return nil, result{State: "Waiting", Detail: reason}
@@ -294,9 +300,9 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Op, ID, Username, Password, NewPassword, Digest, Root, Path string
-		YouTube                                                     bool
-		From, Until, Offset, Parallel                               int
+		Op, ID, Username, Password, NewPassword, Digest, Root, Path, Filter, Search, Period string
+		YouTube                                                                             bool
+		From, Until, Offset, Parallel                                                       int
 	}
 	if json.NewDecoder(http.MaxBytesReader(out, r.Body, 2048)).Decode(&input) != nil {
 		http.Error(out, "Invalid request", 400)
@@ -381,10 +387,10 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 			http.Error(out, "Could not save password. Check storage permissions.", 500)
 			return
 		}
-		set("", -1)
 		if !d.OpenAccess {
-			out.WriteHeader(204)
-			return
+			key = rand.Text() + rand.Text()
+			d.sessions[key] = now.Add(8 * time.Hour)
+			set(key, 28800)
 		}
 	} else if input.Op == "disableLogin" || input.Op == "enableLogin" {
 
@@ -403,6 +409,24 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		set("", -1)
 		if !d.OpenAccess {
 			out.WriteHeader(204)
+			return
+		}
+	} else if input.Op == "accelerator" {
+		valid := false
+		for _, a := range w.cards {
+			if a.ID == input.ID && a.Available {
+				valid = true
+			}
+		}
+		if !valid || d.db == nil {
+			http.Error(out, "Choose an available encoder.", 400)
+			return
+		}
+		old := d.Accelerator
+		d.Accelerator = input.ID
+		if d.saveState() != nil {
+			d.Accelerator = old
+			http.Error(out, "Cannot save encoder choice.", 500)
 			return
 		}
 	} else if input.Op == "parallel" {
@@ -429,12 +453,12 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 9*time.Minute)
 		d.cancelBench = cancel
-		d.Bench = benchmark{Running: true, Stage: "Checking schedule and Plex"}
+		d.Bench = benchmark{Running: true, Stage: "Checking conversion hours"}
 		go func() {
 			defer cancel()
 			if !w.allowed() {
 				d.Lock()
-				d.Bench = benchmark{Stage: "Outside conversion hours or Plex unavailable or busy"}
+				d.Bench = benchmark{Stage: "Outside conversion hours"}
 				d.cancelBench = nil
 				d.Unlock()
 				return
@@ -459,15 +483,31 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 	}
 	h.Set("Content-Type", "application/json")
 	view := d.ledger
-	if input.Offset > 0 && d.db != nil {
+	var series []bucket
+	count := d.stats.Jobs
+	if input.Period != "" && d.db != nil {
 		var err error
-		view.History, err = d.historyPage(input.Offset)
+		series, err = d.activity(now, input.Period)
+		if err != nil {
+			http.Error(out, "Cannot load activity", 500)
+			return
+		}
+	}
+	if (input.Offset > 0 || input.Filter != "" || input.Search != "") && d.db != nil {
+		var err error
+		view.History, count, err = d.filteredPage(input.Offset, input.Filter, input.Search)
 		if err != nil {
 			http.Error(out, "Cannot load history", 500)
 			return
 		}
 	}
-	json.NewEncoder(out).Encode(map[string]any{"Stats": d.stats, "Benchmark": d.Bench, "Jobs": view, "Clients": clients, "Work": w.WorkDir, "Device": w.Device, "Mode": w.Encoder, "Encoders": d.encoderInfo, "Plex": w.PlexTokenFile != "", "Time": now.Format("15:04 MST"), "Warning": d.lastError})
+	selected := w.selected()
+	json.NewEncoder(out).Encode(map[string]any{
+		"Series": series, "Matches": count, "Stats": d.stats, "Benchmark": d.Bench,
+		"Jobs": view, "Clients": clients, "Work": w.WorkDir, "Cards": w.cards,
+		"Selected": selected.Label, "Device": selected.Device, "Mode": selected.Mode,
+		"Encoders": d.encoderInfo, "Time": now.Format("15:04 MST"), "Warning": d.lastError,
+	})
 }
 
 func webKey(id string) string { return filepath.Join(os.Getenv("BROKKR_STATE"), "web-"+id+".hash") }

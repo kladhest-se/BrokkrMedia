@@ -33,6 +33,7 @@ func advice(speed float64, realFile bool) string {
 
 // The dashboard mutex protects both the benchmark reservation and its report.
 func (w *Worker) runBenchmark(ctx context.Context, base, path string, youtube bool) {
+	target := w.target()
 	d := &w.ui
 	successes, expected := 0, 1
 
@@ -54,21 +55,26 @@ func (w *Worker) runBenchmark(ctx context.Context, base, path string, youtube bo
 		d.Unlock()
 	}()
 	run := func(label string, f *os.File, args []string, seconds float64) {
-		hw := hardware(args)
+		hw := target.hardware(args)
 		for _, gpu := range []bool{true, false} {
-			if ctx.Err() != nil || gpu && w.Encoder == "cpu" || !gpu && w.Encoder == "vaapi" {
+			if ctx.Err() != nil || gpu && target.Mode == "cpu" || !gpu && (target.Mode == "vaapi" || target.Mode == "nvenc") {
 				continue
 			}
+			device := accelerator{Mode: "cpu"}
 			opts, mode := args, "CPU"
 			if gpu {
+				device = target
 				opts, mode = hw, "VAAPI"
+				if device.Mode == "nvenc" {
+					mode = "NVENC"
+				}
 			}
 			title := label + " · " + mode
 			d.Lock()
 			d.Bench.Stage = title
 			d.Unlock()
 			attempt, cancel := context.WithTimeout(ctx, 2*time.Minute)
-			msg, ok := w.measure(attempt, f, opts, gpu, seconds)
+			msg, ok := w.measure(attempt, f, opts, device, seconds)
 			if attempt.Err() == context.DeadlineExceeded {
 				msg = "Timed out after two minutes. Check system load."
 			}
@@ -206,7 +212,7 @@ func sample(ctx context.Context, base, path string) (*os.File, []string, string,
 	return f, args, res.Detail, min(30, x.duration())
 }
 
-func (w *Worker) measure(ctx context.Context, f *os.File, args []string, gpu bool, seconds float64) (string, bool) {
+func (w *Worker) measure(ctx context.Context, f *os.File, args []string, device accelerator, seconds float64) (string, bool) {
 	tmp, e := os.CreateTemp(w.WorkDir, "benchmark-*.mp4")
 	if e != nil {
 		return "Cannot write to the working directory.", false
@@ -216,24 +222,24 @@ func (w *Worker) measure(ctx context.Context, f *os.File, args []string, gpu boo
 	defer os.Remove(name)
 	start := time.Now()
 	if f != nil {
-		e = w.encode(ctx, f, name, append(args, "-t", "30"), gpu, seconds, func(result) {})
+		e = w.encode(ctx, f, name, append(args, "-t", "30"), device, seconds, func(result) {})
 	} else {
 		size := "1920x1080"
 		if strings.Contains(strings.Join(args, " "), "hvc1") {
 			size = "3840x2160"
 		}
 		opts := []string{"-nostdin", "-v", "error", "-xerror"}
-		if gpu {
-			opts = append(opts, "-vaapi_device", w.Device)
-		}
+		opts = append(opts, device.input()...)
 		opts = append(opts, "-f", "lavfi", "-i", "testsrc2=size="+size+":rate=30")
 		opts = append(opts, args...)
-		e = exec.CommandContext(ctx, mediaTool("ffmpeg"), append(opts, "-frames:v", "900", "-movflags", "+faststart", "-y", name)...).Run()
+		cmd := exec.CommandContext(ctx, mediaTool("ffmpeg"), append(opts, "-frames:v", "900", "-movflags", "+faststart", "-y", name)...)
+		device.configure(cmd)
+		e = cmd.Run()
 	}
 	elapsed := time.Since(start).Seconds()
 	if e != nil {
-		if gpu {
-			return "Failed. Check render permissions, VAAPI profiles, FFmpeg and free space.", false
+		if device.Mode != "cpu" {
+			return "Failed. Check GPU permissions, drivers, FFmpeg and free space.", false
 		}
 		return "Failed. Check FFmpeg software encoders, source and free space.", false
 	}

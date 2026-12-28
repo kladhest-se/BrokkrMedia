@@ -5,7 +5,7 @@
 <form id="login"><small>ADMINISTRATOR</small><h1>Sign in</h1><label>Username<input required id="username" autocomplete="username" value="admin"></label><label>Dashboard password<input required id="password" type="password" autocomplete="current-password"></label><button class="primary">Sign in</button><p id="error" role="alert"></p></form>
 <main hidden>
 <article hidden id="approval"><small>CLIENT REGISTRATION</small><h2 id="request"></h2><p>Approve only if you started this request and recognize the address. This replaces the client’s previous key and grants access to its configured media folders.</p><label hidden id="approvalAuth">Admin password for client registration<input id="approvalPassword" type="password" autocomplete="current-password"></label><button class="primary" id="approve">Approve connection</button> <button id="deny">Decline</button></article>
-<nav><button data-page="overview" class="selected">Overview</button><button data-page="history">History</button><button data-page="clients">Clients</button><button data-page="worker">Worker</button><button data-page="settings">Settings</button></nav>
+<nav><button data-page="overview" class="selected">Overview</button><button data-page="jobs">Jobs</button><button data-page="history">History</button><button data-page="clients">Clients</button><button data-page="worker">Worker</button><button data-page="settings">Settings</button></nav>
 <p class="danger" id="openWarning" hidden>Dashboard sign-in is off. Anyone with network access can manage jobs.</p><p id="notice" role="alert"></p>
 <section id="overview">
 <div class="row"><h1>Conversion queue</h1><button id="pause"></button></div>
@@ -13,9 +13,19 @@
 <h2>Active jobs</h2><div id="active"></div>
 <h2>Waiting jobs</h2><div id="waiting"></div><p>Only jobs submitted to this worker appear here. Pausing lets the current job finish.</p>
 </section>
-<section hidden id="history"><h1>Job history</h1>
-<div class="stats"><article><small>JOBS RECORDED</small><strong id="total"></strong></article><article><small>SENT</small><strong id="sent"></strong><span id="bytes"></span></article><article><small>FAILED</small><strong id="failed"></strong></article></div>
-<p> Sent means the worker transferred the file. Check the client for library updates.</p><div class="row"><button id="newer">Newer</button><span id="range"></span><button id="older">Older</button></div><div id="log"></div></section>
+<section hidden id="jobs"><h1>Jobs</h1>
+<div class="subtabs" id="filters" role="group" aria-label="Job status">
+<button data-filter="" aria-pressed="true">All</button><button data-filter="Pending">Pending</button><button data-filter="Working">Working</button><button data-filter="Sent">Success</button><button data-filter="Failed">Failed</button><button data-filter="Skipped">Skipped</button><button data-filter="Cancelled">Cancelled</button><button data-filter="Interrupted">Interrupted</button><button data-filter="Expired">Expired</button></div>
+<label>Find by filename<input type="search" id="findJob" maxlength="120"></label>
+<div id="liveJobs"><div id="working"></div><div id="pending"></div></div>
+<div id="pastJobs"><p> Sent means the worker transferred the file. Check the client for library updates.</p><div class="row"><button id="newer">Newer</button><span id="range"></span><button id="older">Older</button></div><div id="log"></div></div></section>
+<section hidden id="history"><h1>History</h1>
+<div class="subtabs" id="periods" role="group" aria-label="History range">
+<button data-period="1h">1 hour</button><button data-period="6h">6 hours</button><button data-period="12h">12 hours</button><button data-period="24h" aria-pressed="true">24 hours</button><button data-period="7d">7 days</button><button data-period="1m">1 month</button><button data-period="6m">6 months</button><button data-period="12m">12 months</button></div>
+<div id="charts"></div>
+<p>CPU includes all host processes. GPU shows device activity where supported. Gaps indicate missing samples. Times use your browser’s time zone.</p>
+<h2>All time</h2><div class="stats"><article><small>JOBS RECORDED</small><strong id="total"></strong></article><article><small>SENT</small><strong id="sent"></strong><span id="bytes"></span></article><article><small>FAILED</small><strong id="failed"></strong></article></div>
+</section>
 <section hidden id="clients"><h1>Clients</h1><p>Each client has separate credentials and access to its configured folders.</p><div id="apps"></div><p>Use <code>sudo brokkrmediactl pair CLIENT</code> or <code>sudo brokkrmediactl revoke CLIENT</code> on the host. Both restart the service.</p></section>
 <section hidden id="worker"><h1>Worker</h1><article id="system"></article><h2>Performance test</h2>
 <article><p>Test 1080p H.264 and 4K HEVC at 30 fps, or time the first 30 seconds of a video from a mapped folder. Only the YouTube test fetches temporary copies of yt-dlp and Deno from GitHub. yt-dlp downloads the full 4K video without audio (up to 1 GiB), preferring AV1 over VP9. FFmpeg then converts the first 30 seconds. Download time is separate. If the download fails, the test stops. Test output is temporary. Incoming jobs wait during the test.</p>
@@ -31,6 +41,7 @@
 <button role="tab" id="securityTab" tabindex="-1" aria-selected="false" aria-controls="securityPanel">Security</button>
 </div>
 <div role="tabpanel" id="workersPanel" aria-labelledby="workersTab">
+<article class="row"><div><b>Transcoding device</b><span id="gpuSummary"></span></div><button data-edit="deviceForm" aria-label="Edit transcoding device">Edit</button></article>
 <article class="row"><div><b>Parallel jobs</b><span id="limitSummary"></span></div><button data-edit="limits" aria-label="Edit parallel jobs">Edit</button></article>
 <article class="row"><div><b>Conversion hours</b><span id="hoursSummary"></span></div><button data-edit="schedule" aria-label="Edit conversion hours">Edit</button></article>
 </div>
@@ -45,6 +56,9 @@
 <dialog id="drawer" aria-labelledby="drawerTitle">
 <div class="row"><h2 id="drawerTitle"></h2><button id="closeDrawer" aria-label="Close editor">×</button></div>
 <div class="drawerBody">
+<form id="deviceForm" hidden><label>Transcoding device<select id="gpuChoice"></select></label>
+<p>Applies to new conversions and benchmarks. Server default follows config.json. Selecting a GPU requires hardware encoding on that device.</p>
+<p>Cards must pass both H.264 and HEVC checks. If a saved card is unavailable at startup, the worker uses the CPU. Restart after changing devices or drivers.</p></form>
 <form id="limits" hidden><label>Maximum active jobs<select id="parallel"></select></label><p>Jobs share GPU, CPU and storage bandwidth. Lowering the limit lets active jobs finish.</p></form>
 <form id="schedule" hidden><label>Start<select id="from"></select></label><label>End<select id="until"></select></label><p>Times use the worker’s clock. Equal hours allow conversions all day. Scans can run at any hour.</p></form>
 <form id="access" hidden><label>Dashboard sign-in<select id="authMode"><option value="required">Required</option><option value="open">Disabled</option></select></label>
@@ -54,7 +68,7 @@
 <label>Current password<input required id="current" type="password" autocomplete="current-password"></label>
 <label>New password<input required id="newPassword" minlength="12" maxlength="256" type="password" autocomplete="new-password" placeholder="At least 12 characters"></label>
 <label>Confirm new password<input required id="repeatPassword" type="password" autocomplete="new-password"></label>
-<p>Changing the password signs out all dashboard sessions. Client connections stay paired.</p></form>
+<p>You stay signed in. Other dashboard sessions end. Client connections stay paired.</p></form>
 <p class="danger" id="drawerError" role="alert"></p></div>
 <footer class="row"><button id="cancelDrawer">Cancel</button><button class="primary" id="saveDrawer" type="submit">Save</button></footer>
 </dialog>

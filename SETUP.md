@@ -1,6 +1,6 @@
 # BrokkrMedia setup
 
-Extract the Linux archive and open its directory. If building from source, run `go build -o brokkrmedia .` in the repository first.
+Extract the Linux archive and open its directory. If building from source, run `go build -trimpath -o brokkrmedia .` in the repository first.
 
 Use a trusted FFmpeg build with ffprobe, AV1 and VP9 decoding, AAC, libx264 and libx265. VAAPI encoding is optional. The installer provisions both binaries in /opt/brokkrmedia/tools. For offline installation, preinstall both there as root.
 
@@ -15,7 +15,7 @@ Set Listen to the host's LAN IP with port 8790. The loopback default prevents re
 
 Check the encoder list and both VAAPI test results. Auto tries GPU encoding then CPU fallback. Decoding uses CPU. Set Encoder to cpu or vaapi to force one. If adding another GPU, identify its render node, set Device and pass the same path to brokkrmediactl check as an extra argument.
 
-From and Until are local whole hours, equal for all day. Optional PlexTokenFile points to a file with only the Plex token, owned by root with group brokkrmedia and mode 0640. When configured, new jobs wait while Plex has active sessions or is unreachable. Schedule and Plex checks apply at job start. Restart after config changes.
+From and Until are local whole hours, equal for all day. Conversion hours apply when a conversion or benchmark starts. Scans may run at any hour. Restart after config changes.
 
 ```sh
 sudo systemctl enable --now brokkrmedia
@@ -29,7 +29,7 @@ Install PlayArr and PodArr through DSM Manual Install. Enable sign-in and use HT
 
 Start with automatic conversion off. Scan library, convert one eligible SDR video, then verify seeking, audio and Direct Play in Plex on Apple TV. Conversion replaces the original after verification. Keep independent backups. Hidden .arr-*.bak originals expire after 24 hours. Pausing restarts interrupted work from scratch on resume. Check failures with sudo journalctl -u brokkrmedia -n 50.
 
-The worker processes one file at a time across both apps. It copies compatible video where possible, targets HEVC hvc1 for incompatible 4K and H.264 for smaller material, and uses MP4 with AAC up to stereo. Multichannel audio may be downmixed. HDR, high bit depth, embedded subtitles and multiple tracks are skipped. PodArr processes managed videos only. Automatic conversion in PlayArr allows the factory Best available and Up to 2160p profiles to favor higher resolution over AVC. Available resolution depends on the provider. Plex can still transcode depending on device, subtitles and playback settings.
+The default is one job across all clients. Use Settings → Workers to select a transcoding device and allow up to eight jobs. It copies compatible video where possible, targets HEVC hvc1 for incompatible 4K and H.264 for smaller material, and uses MP4 with AAC up to stereo. Multichannel audio may be downmixed. HDR, high bit depth, embedded subtitles and multiple tracks are skipped. PodArr processes managed videos only. Automatic conversion in PlayArr allows the factory Best available and Up to 2160p profiles to favor higher resolution over AVC. Available resolution depends on the provider. Plex can still transcode depending on device, subtitles and playback settings.
 
 ## HTTPS dashboard
 

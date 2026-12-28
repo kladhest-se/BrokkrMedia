@@ -19,7 +19,10 @@ func (d *dashboard) openState(dir string) error {
 	db.SetMaxOpenConns(1)
 	d.db = db
 	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS worker (id INTEGER PRIMARY KEY, data BLOB NOT NULL);
- CREATE TABLE IF NOT EXISTS jobs (seq INTEGER PRIMARY KEY, state TEXT NOT NULL, output INTEGER NOT NULL, data BLOB NOT NULL);`)
+ CREATE TABLE IF NOT EXISTS jobs (seq INTEGER PRIMARY KEY, state TEXT NOT NULL, output INTEGER NOT NULL, data BLOB NOT NULL);
+ CREATE INDEX IF NOT EXISTS by_state ON jobs(state,seq);
+ CREATE INDEX IF NOT EXISTS by_finish ON jobs(json_extract(CAST(data AS TEXT),'$.Finished'));
+ CREATE TABLE IF NOT EXISTS usage (stamp INTEGER,name TEXT,value REAL,PRIMARY KEY(stamp,name));`)
 	if err != nil {
 		return err
 	}
@@ -57,9 +60,33 @@ func (d *dashboard) openState(dir string) error {
 }
 
 func (d *dashboard) historyPage(offset int) ([]entry, error) {
-	rows, err := d.db.Query("SELECT data FROM jobs ORDER BY seq DESC LIMIT 100 OFFSET ?", offset)
+	page, _, err := d.filteredPage(offset, "", "")
+	return page, err
+}
+
+func (d *dashboard) filteredPage(offset int, state, search string) ([]entry, int64, error) {
+	var count int64
+	var args []any
+	where := ""
+	if state != "" {
+		where = " WHERE state=?"
+		args = append(args, state)
+	}
+	if search != "" {
+		if where == "" {
+			where = " WHERE "
+		} else {
+			where += " AND "
+		}
+		where += "instr(lower(json_extract(CAST(data AS TEXT),'$.File')),lower(?))>0"
+		args = append(args, search)
+	}
+	if err := d.db.QueryRow("SELECT count(*) FROM jobs"+where, args...).Scan(&count); err != nil {
+		return nil, 0, err
+	}
+	rows, err := d.db.Query("SELECT data FROM jobs"+where+" ORDER BY seq DESC LIMIT 100 OFFSET ?", append(args, offset)...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	var page []entry
@@ -67,14 +94,14 @@ func (d *dashboard) historyPage(offset int) ([]entry, error) {
 		var data []byte
 		var j entry
 		if err = rows.Scan(&data); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		if err = json.Unmarshal(data, &j); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		page = append(page, j)
 	}
-	return page, rows.Err()
+	return page, count, rows.Err()
 }
 
 func (d *dashboard) saveState() error {

@@ -46,3 +46,20 @@ body:has(#drawer[open]){overflow:hidden}
 #drawer label{display:grid;gap:8px;margin-bottom:20px;font-weight:600}
 #drawer input,#drawer select{width:100%;margin:0;min-height:44px;font-weight:400;font-size:16px}
 #closeDrawer{font-size:23px;padding:2px 12px}
+.subtabs{overflow-x:auto}
+.subtabs [aria-pressed=true]{color:var(--cyan);border-color:var(--cyan)}
+#jobs label{display:block;margin-bottom:16px}
+#findJob{display:block;width:min(100%,400px)}
+#working,#pending,#log{margin-top:12px}
+#charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:14px}
+#charts article{margin:0;min-width:0}
+#charts strong{font-size:clamp(17px,2vw,23px)}
+.bars{display:flex;height:110px;gap:3px;margin:18px 0 6px}
+.bars button{padding:0;flex:1;background:transparent;border:0;border-radius:3px;display:flex;align-items:end}
+.bars button:has(i){background:#233446}
+.bars button:hover,.bars button:focus{outline:1px solid var(--cyan)}
+.bars i{display:block;width:100%;background:var(--cyan);border-radius:3px}
+.Failed i{background:#ff9487}.Sent i{background:#83dfae}.GPU i,.Bytes i{background:#b4a1ff}
+.axis,#charts article>span{font-size:12px}
+.axis{margin-bottom:10px}
+#gpuChoice{max-width:100%;width:100%}

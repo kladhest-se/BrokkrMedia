@@ -27,24 +27,25 @@ import (
 )
 
 type Config struct {
-	Finished      map[string]string
-	WorkDir       string
-	Listen        string
-	Roots         map[string]map[string]string
-	From, Until   int
-	PlexTokenFile string
-	Encoder       string
-	Device        string
+	Finished    map[string]string
+	WorkDir     string
+	Listen      string
+	Roots       map[string]map[string]string
+	From, Until int
+	Encoder     string
+	Device      string
 }
 type Worker struct {
 	Config
-	keys map[string][32]byte
-	ui   dashboard
+	keys  map[string][32]byte
+	ui    dashboard
+	cards []accelerator
 }
 type request struct {
 	Shared         bool
 	Probe          string
 	destination    string
+	noQueue        bool
 	Op, Root, Path string
 	Size, Modified int64
 }
@@ -138,7 +139,11 @@ func main() {
 	if w.Device == "" {
 		w.Device = "/dev/dri/renderD128"
 	}
+	w.discover()
 	w.loadDashboard()
+	if w.ui.db != nil {
+		go w.monitorUsage()
+	}
 	w.keys = map[string][32]byte{}
 	for app := range w.Roots {
 		if !validClient(app) {
@@ -175,31 +180,11 @@ func (w *Worker) allowed() bool {
 	if from < until && (h < from || h >= until) || from > until && h < from && h >= until {
 		return false
 	}
-	if w.PlexTokenFile == "" {
-		return true
-	}
-	b, e := os.ReadFile(w.PlexTokenFile)
-	if e != nil {
-		return false
-	}
-	req, _ := http.NewRequest("GET", "http://127.0.0.1:32400/status/sessions", nil)
-	req.Header.Set("X-Plex-Token", strings.TrimSpace(string(b)))
-	req.Header.Set("Accept", "application/json")
-	r, e := (&http.Client{Timeout: 4 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
-	if e != nil {
-		return false
-	}
-	defer r.Body.Close()
-	var sessions struct {
-		MediaContainer struct {
-			Size *int `json:"size"`
-		}
-	}
-	return r.StatusCode == 200 && json.NewDecoder(r.Body).Decode(&sessions) == nil && sessions.MediaContainer.Size != nil && *sessions.MediaContainer.Size == 0
+	return true
 }
 func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	out.Header().Set("Cache-Control", "no-store")
-	if r.URL.Path != "/v1/job" {
+	if r.URL.Path != "/v1/job" && r.URL.Path != "/v1/status" {
 		w.web(out, r)
 		return
 	}
@@ -211,6 +196,10 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	got := sha256.Sum256([]byte(strings.TrimPrefix(auth, "Bearer ")))
 	if !ok || !strings.HasPrefix(auth, "Bearer ") || subtle.ConstantTimeCompare(want[:], got[:]) != 1 {
 		http.Error(out, "Unauthorized", 401)
+		return
+	}
+	if r.URL.Path == "/v1/status" {
+		w.capacity(out, r, app)
 		return
 	}
 	var q request
@@ -254,6 +243,7 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		http.Error(out, "Invalid root or file", 403)
 		return
 	}
+	q.noQueue = r.Header.Get("X-Brokkr-Queue") == "skip"
 	job, wait := w.ui.begin(app, q, cancel, q.Op != "convert" || w.allowed())
 	if job == nil {
 		send(wait)
@@ -305,7 +295,7 @@ func deliver(f *os.File, out io.Writer, send func(result), res result) error {
 func (w *Worker) capabilities(ctx context.Context, app string) string {
 	var a []string
 	b, _ := exec.CommandContext(ctx, mediaTool("ffmpeg"), "-hide_banner", "-encoders").Output()
-	for _, codec := range []string{"libx264", "libx265", "h264_vaapi", "hevc_vaapi", "aac"} {
+	for _, codec := range []string{"libx264", "libx265", "h264_vaapi", "hevc_vaapi", "h264_nvenc", "hevc_nvenc", "aac"} {
 		if strings.Contains(string(b), " "+codec+" ") {
 			a = append(a, codec)
 		}
