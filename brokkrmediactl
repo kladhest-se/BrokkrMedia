@@ -11,24 +11,22 @@ case "${1:-}" in
  check)
   # Set PATH after runuser, which may reset the caller's environment.
   as_worker() {
-   runuser -u brokkrmedia -- /usr/bin/env PATH=/opt/brokkrmedia/bin:/usr/local/bin:/usr/bin:/bin \
+   runuser -u brokkrmedia -- /usr/bin/env PATH=/opt/brokkrmedia/tools:/usr/local/bin:/usr/bin:/bin \
     XDG_CACHE_HOME=/var/cache/brokkrmedia TMPDIR=/var/cache/brokkrmedia "$@"
   }
   for tool in ffprobe ffmpeg; do
-   binary=$(as_worker /bin/sh -c 'command -v "$1"' sh "$tool") || {
-    echo "$tool missing or inaccessible to brokkrmedia" >&2
+   binary=/opt/brokkrmedia/tools/$tool
+   if ! as_worker /usr/bin/test -x "$binary"; then
+    echo "$binary missing or inaccessible. Run ./install.sh from the checkout." >&2
     exit 1
-   }
-   echo "$tool: $binary"
-   if [ "$binary" != "/opt/brokkrmedia/bin/$tool" ]; then
-    echo "Using fallback. Check /opt/brokkrmedia/bin/$tool and directory permissions if unexpected." >&2
    fi
+   echo "$tool: $binary"
    version=$(as_worker "$binary" -version)
    printf '%s\n' "$version" | sed -n '1p'
   done
-  as_worker ffmpeg -hide_banner -encoders 2>/dev/null | grep -E 'libx26[45] |h264_vaapi |hevc_vaapi | aac ' || true
+  as_worker /opt/brokkrmedia/tools/ffmpeg -hide_banner -encoders 2>/dev/null | grep -E 'libx26[45] |h264_vaapi |hevc_vaapi | aac ' || true
   for codec in h264 hevc;do
-   if as_worker ffmpeg -nostdin -v error -vaapi_device "${2:-/dev/dri/renderD128}" -f lavfi -i color=size=1280x720 -vf format=nv12,hwupload -frames:v 3 -c:v "${codec}_vaapi" -qp 23 -f null -;then
+   if as_worker /opt/brokkrmedia/tools/ffmpeg -nostdin -v error -vaapi_device "${2:-/dev/dri/renderD128}" -f lavfi -i color=size=1280x720 -vf format=nv12,hwupload -frames:v 3 -c:v "${codec}_vaapi" -qp 23 -f null -;then
     echo "$codec VAAPI passed"
    else echo "$codec VAAPI unavailable";fi
   done

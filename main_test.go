@@ -93,3 +93,16 @@ func TestIndependentClient(t *testing.T) {
 		t.Fatal(out.Body.String())
 	}
 }
+
+func TestPrivateMediaTools(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("BROKKR_TOOLS", dir)
+	for _, name := range []string{"ffmpeg", "ffprobe"} {
+		if mediaTool(name) != filepath.Join(dir, name) {
+			t.Fatal("unexpected fallback", name)
+		}
+		if _, err := exec.LookPath(mediaTool(name)); err == nil {
+			t.Fatal("missing tool accepted", name)
+		}
+	}
+}

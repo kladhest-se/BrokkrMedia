@@ -11,3 +11,4 @@
 - Manage jobs and schedules in an authenticated HTTPS dashboard and hand off finished videos through shared folders.
 - Approve browser registration requests from PlayArr and PodArr.
 - Benchmark generated video, mapped files or a temporary YouTube sample.
+- Install private FFmpeg and ffprobe tools for conversions and benchmarks.

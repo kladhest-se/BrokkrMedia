@@ -6,7 +6,8 @@ After=network-online.target remote-fs.target
 User=brokkrmedia
 Group=brokkrmedia
 WorkingDirectory=/var/lib/brokkrmedia
-Environment=PATH=/opt/brokkrmedia/bin:/usr/local/bin:/usr/bin:/bin
+Environment=BROKKR_TOOLS=/opt/brokkrmedia/tools
+Environment=PATH=/opt/brokkrmedia/tools:/usr/local/bin:/usr/bin:/bin
 Environment=XDG_CACHE_HOME=/var/cache/brokkrmedia
 Environment=TMPDIR=/var/cache/brokkrmedia
 StateDirectory=brokkrmedia-ui

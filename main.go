@@ -304,7 +304,7 @@ func deliver(f *os.File, out io.Writer, send func(result), res result) error {
 }
 func (w *Worker) capabilities(ctx context.Context, app string) string {
 	var a []string
-	b, _ := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-encoders").Output()
+	b, _ := exec.CommandContext(ctx, mediaTool("ffmpeg"), "-hide_banner", "-encoders").Output()
 	for _, codec := range []string{"libx264", "libx265", "h264_vaapi", "hevc_vaapi", "aac"} {
 		if strings.Contains(string(b), " "+codec+" ") {
 			a = append(a, codec)
@@ -313,7 +313,7 @@ func (w *Worker) capabilities(ctx context.Context, app string) string {
 	if len(a) == 0 {
 		a = append(a, "No supported encoders found")
 	}
-	if _, e := exec.LookPath("ffprobe"); e != nil {
+	if _, e := exec.LookPath(mediaTool("ffprobe")); e != nil {
 		a = append(a, "ffprobe missing")
 	}
 	for k, path := range w.Roots[app] {

@@ -14,6 +14,7 @@ case "${1:-}" in
  "") ;;
  *) echo 'Usage: ./install.sh [--migrate]';exit 1;;
 esac
+sh ./install-tools.sh
 getent group brokkrmedia >/dev/null || groupadd --system brokkrmedia
 id brokkrmedia >/dev/null 2>&1 || useradd --system -g brokkrmedia -d /var/lib/brokkrmedia -s /usr/sbin/nologin brokkrmedia
 if getent group render >/dev/null; then usermod -aG render brokkrmedia;fi

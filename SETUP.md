@@ -2,7 +2,7 @@
 
 Extract the Linux archive and open its directory. If building from source, run `go build -o brokkrmedia .` in the repository first.
 
-Use a trusted FFmpeg build with ffprobe, AV1 and VP9 decoding, AAC, libx264 and libx265. VAAPI encoding is optional. The archive excludes FFmpeg. You can put a separate compatible build in /opt/brokkrmedia/bin without changing Plex. Use root-owned binaries.
+Use a trusted FFmpeg build with ffprobe, AV1 and VP9 decoding, AAC, libx264 and libx265. VAAPI encoding is optional. The installer provisions both binaries in /opt/brokkrmedia/tools. For offline installation, preinstall both there as root.
 
 ```sh
 

@@ -32,6 +32,15 @@ type info struct {
 	Format  struct{ Duration string }
 }
 
+// Installed workers use absolute paths even if the private pair disappears.
+// Standalone development builds can still use PATH.
+func mediaTool(name string) string {
+	if dir := os.Getenv("BROKKR_TOOLS"); dir != "" {
+		return filepath.Join(dir, name)
+	}
+	return name
+}
+
 func sourceArgs() []string {
 	path := "/proc/self/fd/3"
 	if runtime.GOOS == "darwin" {
@@ -42,7 +51,7 @@ func sourceArgs() []string {
 func probe(ctx context.Context, f *os.File) (info, error) {
 	var x info
 	f.Seek(0, 0)
-	cmd := exec.CommandContext(ctx, "ffprobe", append([]string{"-v", "error", "-show_streams", "-show_format", "-of", "json"}, sourceArgs()...)...)
+	cmd := exec.CommandContext(ctx, mediaTool("ffprobe"), append([]string{"-v", "error", "-show_streams", "-show_format", "-of", "json"}, sourceArgs()...)...)
 	cmd.ExtraFiles = []*os.File{f}
 	data, e := cmd.Output()
 	if e != nil || json.Unmarshal(data, &x) != nil {
@@ -140,7 +149,7 @@ func (w *Worker) encode(ctx context.Context, f *os.File, path string, args []str
 	}
 	opts = append(opts, sourceArgs()...)
 	opts = append(opts, args...)
-	cmd := exec.CommandContext(ctx, "ffmpeg", append(opts, "-movflags", "+faststart", "-y", path)...)
+	cmd := exec.CommandContext(ctx, mediaTool("ffmpeg"), append(opts, "-movflags", "+faststart", "-y", path)...)
 	cmd.ExtraFiles = []*os.File{f}
 	pipe, e := cmd.StdoutPipe()
 	if e != nil {

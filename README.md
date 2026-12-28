@@ -6,7 +6,7 @@ Manage submitted jobs, history and conversion hours in the password-protected HT
 
 ## Install from GitHub
 
-Use an x86-64 Linux host with systemd, Git, OpenSSL, Go, FFmpeg and ffprobe. On openSUSE Leap 16.1, install the build tools with `sudo zypper install git openssl go1.26`. Go can download the toolchain required by [go.mod](go.mod) on the first build.
+Use an x86-64 Linux host with systemd, Git, OpenSSL, Go, curl, tar, xz and sha256sum. On openSUSE Leap 16.1, install the build tools with `sudo zypper install git openssl go1.26 curl tar xz coreutils`. Go can download the toolchain required by [go.mod](go.mod) on the first build.
 
 ### 1. Clone and install
 
@@ -21,7 +21,9 @@ sudo env GOTOOLCHAIN=auto CGO_ENABLED=0 go build -trimpath -o brokkrmedia . &&
 sudo ./install.sh
 ```
 
-The worker and control tool install in `/opt/brokkrmedia/bin` alongside any existing FFmpeg binaries. The installer keeps configuration and keys in `/var/lib/brokkrmedia` and links `/usr/local/sbin/brokkrmediactl` to the new tool.
+The worker and control tool install in `/opt/brokkrmedia/bin` and use a private FFmpeg pair in `/opt/brokkrmedia/tools`. The installer keeps an existing pair there, copies a previous pair from `bin`, or downloads the [BtbN Linux x86-64 GPL build](https://github.com/BtbN/FFmpeg-Builds/releases/tag/latest) from the 8.1 series and checks its SHA-256 before extraction. It leaves system FFmpeg and Plex unchanged.
+
+The installer keeps configuration and keys in `/var/lib/brokkrmedia` and links `/usr/local/sbin/brokkrmediactl` to the new tool.
 
 ### 2. Configure and check the encoders
 
@@ -34,14 +36,7 @@ sudo /usr/local/sbin/brokkrmediactl check
 
 - Set `Listen` to the host’s LAN IP and port, for example `192.168.1.20:8790`. Restrict access to trusted clients and administrators.
 - In `Roots`, map each NAS share name to its Linux mount path. For example, map `media-video-tv` to `/mnt/nas/media-video-tv`. Give the `brokkrmedia` user read access.
-- Check for ffprobe, AAC, libx264 and libx265. VAAPI is optional. If your system lacks codecs, put compatible `ffmpeg` and `ffprobe` binaries in `/opt/brokkrmedia/bin/` and repeat the check.
-
-The check prints the paths and versions used by the service account. If it unexpectedly selects `/usr/bin/ffmpeg` or reports an unknown encoder, verify that the service account can execute both private binaries and traverse their parent directories.
-
-```sh
-sudo -u brokkrmedia /opt/brokkrmedia/bin/ffmpeg -version
-sudo -u brokkrmedia /opt/brokkrmedia/bin/ffprobe -version
-```
+- Check for ffprobe, AAC, libx264 and libx265. VAAPI is optional. The check should report both binaries under `/opt/brokkrmedia/tools`. If either is missing, rerun `sudo ./install.sh` from the checkout while idle and restart the service. To install offline, supply both root-owned executables there before installation.
 
 ### 3. Start the service
 

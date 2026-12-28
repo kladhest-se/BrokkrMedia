@@ -18,8 +18,11 @@ func downloadSample(ctx context.Context, dir, tool string) (string, string) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, tool, "--ignore-config", "--no-plugin-dirs", "--no-cache-dir", "--no-playlist", "--no-progress", "--retries", "1", "--socket-timeout", "15",
 		"--download-sections", "*00:00:30-00:01:00", "--merge-output-format", "mkv", "-o", "sample.%(ext)s",
-		"-f", "bv[height=2160][dynamic_range=SDR][vcodec^=av01]+ba/bv[height=2160][dynamic_range=SDR][vcodec^=vp9]+ba",
-		"https://www.youtube.com/watch?v=aqz-KE-bpKQ")
+		"-f", "bv[height=2160][dynamic_range=SDR][vcodec^=av01]+ba/bv[height=2160][dynamic_range=SDR][vcodec^=vp9]+ba")
+	if tools := os.Getenv("BROKKR_TOOLS"); tools != "" {
+		cmd.Args = append(cmd.Args, "--ffmpeg-location", tools)
+	}
+	cmd.Args = append(cmd.Args, "https://www.youtube.com/watch?v=aqz-KE-bpKQ")
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "TMPDIR="+filepath.Dir(tool), "HOME="+dir)
 	// yt-dlp launches FFmpeg for partial downloads.

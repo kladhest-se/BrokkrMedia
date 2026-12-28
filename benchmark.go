@@ -190,7 +190,7 @@ func (w *Worker) measure(ctx context.Context, f *os.File, args []string, gpu boo
 		}
 		opts = append(opts, "-f", "lavfi", "-i", "testsrc2=size="+size+":rate=30")
 		opts = append(opts, args...)
-		e = exec.CommandContext(ctx, "ffmpeg", append(opts, "-frames:v", "900", "-movflags", "+faststart", "-y", name)...).Run()
+		e = exec.CommandContext(ctx, mediaTool("ffmpeg"), append(opts, "-frames:v", "900", "-movflags", "+faststart", "-y", name)...).Run()
 	}
 	elapsed := time.Since(start).Seconds()
 	if e != nil {
