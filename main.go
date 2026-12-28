@@ -308,7 +308,13 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	events.write("INFO", "Job received · "+q.Op)
 	q.events = events
 	out.Header().Set("X-Brokkr-Job-ID", id)
-	job, wait := w.ui.begin(app, q, cancel, q.Op != "convert" || w.allowed())
+	var job *entry
+	var wait result
+	if q.Op == "scan" && !q.noQueue {
+		job, wait = w.ui.startScan(ctx, app, q, cancel)
+	} else {
+		job, wait = w.ui.begin(app, q, cancel, q.Op != "convert" || w.allowed())
+	}
 	if job == nil {
 		if wait.State == "Waiting" && wait.Detail != "Queue full" {
 			_, wait.Position = w.ui.lookupJob(app, id)

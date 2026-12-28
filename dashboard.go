@@ -47,6 +47,7 @@ type ledger struct {
 	Queue, History []entry
 }
 type dashboard struct {
+	scanWaiters map[string]chan struct{}
 	youtubeLast time.Time
 	queueFile   string
 	sync.Mutex
@@ -93,6 +94,7 @@ func (w *Worker) loadDashboard() {
 	d.encoderInfo = w.capabilities(ctx, nil)
 }
 func (d *dashboard) persist() {
+	d.wakeScans()
 	e := d.saveState()
 	if e == nil && d.queueFile != "" {
 		waiting := append([]entry{}, d.Queue...)
@@ -149,6 +151,9 @@ func jobKey(app string, q request) string {
 func (d *dashboard) begin(app string, q request, stop context.CancelFunc, allowed bool) (*entry, result) {
 	d.Lock()
 	defer d.Unlock()
+	return d.beginLocked(app, q, stop, allowed)
+}
+func (d *dashboard) beginLocked(app string, q request, stop context.CancelFunc, allowed bool) (*entry, result) {
 	d.prune()
 	now := time.Now().Unix()
 	key := jobKey(app, q)

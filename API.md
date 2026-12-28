@@ -95,6 +95,7 @@ Handle HTTP 400 for malformed requests, 401 for invalid, expired or revoked cred
 * Connected returns test diagnostics in Detail.
 * Eligible means a scan recommends conversion. Skipped and Failed include a reason.
 * Waiting means the slot or schedule is unavailable. Retry with backoff.
+* A queued scan can wait up to 20 seconds for its turn before falling back to Waiting. Allow additional time for probing the video. Keep the request connected. Use X-Brokkr-Queue: skip for immediate admission decisions on new requests.
 * Encoding provides progress in Percent. Continue reading.
 * Ready is followed immediately after its newline by Size raw MP4 bytes. Read through the same buffered reader. Verify the SHA-256 hexadecimal Digest before publishing the temporary file. Discard partial files on errors or early EOF. Never overwrite a source that changed during conversion.
 
