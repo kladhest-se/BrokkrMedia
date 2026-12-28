@@ -27,6 +27,7 @@ import (
 )
 
 type Config struct {
+	BaseDir     string
 	Finished    map[string]string
 	WorkDir     string
 	Listen      string
@@ -133,6 +134,7 @@ func main() {
 	}
 	var w Worker
 	check(json.Unmarshal(read("config.json"), &w.Config))
+	check(w.Config.prepareStorage())
 	if w.Listen == "" || w.From < 0 || w.Until < 0 || w.From > 23 || w.Until > 23 {
 		log.Fatal("Invalid listen address or schedule")
 	}

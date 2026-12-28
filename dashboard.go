@@ -504,7 +504,7 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 	selected := w.selected()
 	json.NewEncoder(out).Encode(map[string]any{
 		"Series": series, "Matches": count, "Stats": d.stats, "Benchmark": d.Bench,
-		"Jobs": view, "Clients": clients, "Work": w.WorkDir, "Cards": w.cards,
+		"Jobs": view, "Clients": clients, "BaseDir": w.BaseDir, "Work": w.WorkDir, "Cards": w.cards,
 		"Selected": selected.Label, "Device": selected.Device, "Mode": selected.Mode,
 		"Encoders": d.encoderInfo, "Time": now.Format("15:04 MST"), "Warning": d.lastError,
 	})
