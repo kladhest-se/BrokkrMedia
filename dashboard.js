@@ -58,6 +58,20 @@ function render(x){
  return row
  }))
  if(!apps.length)$('apps').append(line('No clients configured',''))
+ const test=x.Benchmark
+ $('state').textContent=test.Running?'Benchmarking':$('state').textContent
+ $('stage').textContent=test.Stage||'Run when the queue is idle during conversion hours.'
+ $('startTest').disabled=test.Running||paused||!!q.Active||!!q.Queue?.length
+ $('stopTest').hidden=!test.Running
+ $('results').replaceChildren(...(test.Results||[]).map(msg=>element('p',msg)))
+ const source=$('source')
+ const folders=apps.flatMap(([id,a])=>Object.keys(a.Roots||{}).map(root=>[id,root]))
+ const key=JSON.stringify(folders)
+ if(source.dataset.key!==key){
+  source.dataset.key=key
+  source.replaceChildren(new Option('Generated video',''),new Option('YouTube · Big Buck Bunny (4K, 60 fps)','youtube'),...folders.map(pair=>new Option(pair.join(' / '),JSON.stringify(pair))))
+  source.onchange()
+ }
  $('system').replaceChildren()
  for(const [name,value] of Object.entries({'Working directory':x.Work||'/var/cache/brokkrmedia','Encoding mode':x.Mode||'auto','Render device':x.Device,'Detected encoders':x.Encoders,'Plex activity check':x.Plex?'Enabled':'Disabled','Host time':x.Time})){
   $('system').append(element('span',name),element('b',value))
@@ -70,7 +84,8 @@ function signedIn(ok){
  document.querySelector('main').hidden=!ok
  if(!ok){
   editing=false
-  for(const id of ['active','waiting','apps','log','system'])$(id).replaceChildren()
+  delete $('source').dataset.key; $('sample').value=''
+  for(const id of ['active','waiting','apps','log','system','results','stage','source'])$(id).replaceChildren()
  }
 }
 async function send(Op,data={}){
@@ -122,4 +137,16 @@ if(location.hash==='#register'&&window.opener){
  })
  window.opener.postMessage({type:'brokkr-ready'},'*')
 }
+$('source').onchange=()=>{
+ const file=$('source').value.startsWith('[')
+ $('fileLabel').hidden=!file
+ $('sample').required=file
+}
+$('bench').onsubmit=e=>{
+ e.preventDefault()
+ if($('source').value==='youtube')return send('benchmark',{YouTube:true})
+ const [ID,Root]=JSON.parse($('source').value||'[]')
+ send('benchmark',{ID,Root,Path:ID?$('sample').value:''})
+}
+$('stopTest').onclick=()=>send('stopBenchmark')
 send('status')

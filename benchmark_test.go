@@ -1,0 +1,76 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+type fakeRelease string
+
+func (digest fakeRelease) RoundTrip(r *http.Request) (*http.Response, error) {
+	data := "example"
+	if r.URL.String() == latestRelease {
+		data = fmt.Sprintf(`{"assets":[{"name":"yt-dlp_linux","browser_download_url":"https://github.com/yt-dlp/yt-dlp/releases/download/test/yt-dlp_linux","digest":"%s"}]}`, digest)
+	}
+	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(data))}, nil
+}
+
+func TestDownloadIntegrity(t *testing.T) {
+	for _, valid := range []bool{true, false} {
+		dir := t.TempDir()
+		digest := "bad"
+		if valid {
+			digest = fmt.Sprintf("sha256:%x", sha256.Sum256([]byte("example")))
+		}
+		_, err := fetchTool(context.Background(), dir, &http.Client{Transport: fakeRelease(digest)})
+		st, e := os.Stat(filepath.Join(dir, "yt-dlp"))
+		if e != nil || (err == nil) != valid || (st.Mode()&0111 != 0) != valid {
+			t.Fatal(err, e)
+		}
+	}
+}
+func TestSampleBenchmark(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip()
+	}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "input.mkv")
+	if b, e := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30", "-t", "1", "-c:v", "mpeg4", file).CombinedOutput(); e != nil {
+		t.Fatal(string(b))
+	}
+	w := new(Worker)
+	w.WorkDir = dir
+	w.Device = "/nonexistent"
+	w.runBenchmark(context.Background(), dir, "input.mkv", false)
+	r := w.ui.Bench.Results
+	if len(r) != 2 || !strings.Contains(r[0], "VAAPI") || !strings.Contains(r[1], "× real time") {
+		t.Fatal(r)
+	}
+	if files, _ := os.ReadDir(dir); len(files) != 1 {
+		t.Fatal(files)
+	}
+	if f, _, _, _ := sample(context.Background(), dir, "../input.mkv"); f != nil {
+		t.Fatal("escaped")
+	}
+}
+func TestBenchmarkCancellation(t *testing.T) {
+	w := new(Worker)
+	w.ui.Bench.Running = true
+	ctx, cancel := context.WithCancel(context.Background())
+	if j, _ := w.ui.begin("app", request{Op: "convert"}, cancel, true); j != nil {
+		t.Fatal("overlap")
+	}
+	cancel()
+	w.runBenchmark(ctx, "", "", false)
+	if w.ui.Bench.Running || w.ui.Bench.Stage != "Stopped" {
+		t.Fatal(w.ui.Bench)
+	}
+}

@@ -47,6 +47,8 @@ type dashboard struct {
 	path        string
 	lastError   string
 	encoderInfo string
+	Bench       benchmark
+	cancelBench context.CancelFunc
 }
 
 func (w *Worker) loadDashboard() {
@@ -148,6 +150,8 @@ func (d *dashboard) begin(app string, q request, stop context.CancelFunc, allowe
 		reason = "Paused by administrator"
 	case !allowed:
 		reason = "Outside schedule or Plex busy"
+	case d.Bench.Running:
+		reason = "Benchmark running"
 	case d.Active != nil:
 		reason = "Worker busy"
 	default:
@@ -273,8 +277,9 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Op, ID, Password, Digest string
-		From, Until              int
+		Op, ID, Password, Digest, Root, Path string
+		YouTube                              bool
+		From, Until                          int
 	}
 	if json.NewDecoder(http.MaxBytesReader(out, r.Body, 2048)).Decode(&input) != nil {
 		http.Error(out, "Invalid request", 400)
@@ -339,7 +344,35 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(out).Encode(map[string]string{"Certificate": base64.RawURLEncoding.EncodeToString(cert)})
 		return
 	}
-	if input.Op != "status" && input.Op != "login" {
+	if input.Op == "benchmark" {
+		if d.Active != nil || len(d.Queue) > 0 || d.Bench.Running || d.Paused {
+			http.Error(out, "Wait for an idle, unpaused queue.", 409)
+			return
+		}
+		base := w.Roots[input.ID][input.Root]
+		if input.Path != "" && (!filepath.IsAbs(base) || !filepath.IsLocal(input.Path)) {
+			http.Error(out, "Select a folder and enter a relative file path.", 400)
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 9*time.Minute)
+		d.cancelBench = cancel
+		d.Bench = benchmark{Running: true, Stage: "Checking schedule and Plex"}
+		go func() {
+			defer cancel()
+			if !w.allowed() {
+				d.Lock()
+				d.Bench = benchmark{Stage: "Outside conversion hours or Plex unavailable or busy"}
+				d.cancelBench = nil
+				d.Unlock()
+				return
+			}
+			w.runBenchmark(ctx, base, input.Path, input.YouTube)
+		}()
+	} else if input.Op == "stopBenchmark" {
+		if d.cancelBench != nil {
+			d.cancelBench()
+		}
+	} else if input.Op != "status" && input.Op != "login" {
 		if e := d.action(input.Op, input.ID, input.From, input.Until); e != nil {
 			http.Error(out, e.Error(), 409)
 			return
@@ -352,7 +385,7 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		clients[id] = map[string]any{"Paired": paired, "Folders": len(roots), "Roots": roots, "Finished": w.Finished[id]}
 	}
 	h.Set("Content-Type", "application/json")
-	json.NewEncoder(out).Encode(map[string]any{"Jobs": d.ledger, "Clients": clients, "Work": w.WorkDir, "Device": w.Device, "Mode": w.Encoder, "Encoders": d.encoderInfo, "Plex": w.PlexTokenFile != "", "Time": now.Format("15:04 MST"), "Warning": d.lastError})
+	json.NewEncoder(out).Encode(map[string]any{"Benchmark": d.Bench, "Jobs": d.ledger, "Clients": clients, "Work": w.WorkDir, "Device": w.Device, "Mode": w.Encoder, "Encoders": d.encoderInfo, "Plex": w.PlexTokenFile != "", "Time": now.Format("15:04 MST"), "Warning": d.lastError})
 }
 
 func webKey(id string) string { return filepath.Join(os.Getenv("BROKKR_STATE"), "web-"+id+".hash") }

@@ -15,5 +15,11 @@
 </section>
 <section hidden id="history"><h1>Recent activity</h1><p>Last 100 jobs. Sent means the worker transferred the file. Check the client for library updates.</p><div id="log"></div></section>
 <section hidden id="clients"><h1>Clients</h1><p>Each client has separate credentials and access to its configured folders.</p><div id="apps"></div><p>Use <code>sudo brokkrmediactl pair CLIENT</code> or <code>sudo brokkrmediactl revoke CLIENT</code> on the host. Both restart the service.</p></section>
-<section hidden id="settings"><h1>Worker</h1><article id="system"></article><h2>Conversion hours</h2><form id="schedule"><p>Use host time. Equal hours allow conversions all day. Scans can run at any hour.</p><div class="times"><label>Start<select id="from"></select></label><label>End<select id="until"></select></label><button class="primary">Save hours</button></div><p id="saved" role="status"></p></form></section>
+<section hidden id="settings"><h1>Worker</h1><article id="system"></article><h2>Performance test</h2>
+<article><p>Test 1080p H.264 and 4K HEVC at 30 fps, or time the first 30 seconds of a video from a mapped folder. Only the YouTube test fetches a temporary copy of yt-dlp from GitHub. It downloads a 30-second 4K sample from the Blender Foundation and prefers AV1 over VP9. Download time is separate. Test output is temporary. Incoming jobs wait during the test.</p>
+<form id="bench"><label>Source<select id="source"><option value="">Generated video</option></select></label>
+<label hidden id="fileLabel">Relative video path<input id="sample" placeholder="Show/episode.mkv"></label>
+<button class="primary" id="startTest">Run benchmark</button> <button type="button" hidden id="stopTest">Stop</button></form>
+<p id="stage" role="status"></p><div id="results"></div></article>
+<h2>Conversion hours</h2><form id="schedule"><p>Use host time. Equal hours allow conversions all day. Scans can run at any hour.</p><div class="times"><label>Start<select id="from"></select></label><label>End<select id="until"></select></label><button class="primary">Save hours</button></div><p id="saved" role="status"></p></form></section>
 </main></body></html>
