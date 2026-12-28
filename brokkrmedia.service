@@ -1,0 +1,31 @@
+[Unit]
+Description=BrokkrMedia authenticated video worker
+Wants=network-online.target
+After=network-online.target remote-fs.target
+[Service]
+User=brokkrmedia
+Group=brokkrmedia
+WorkingDirectory=/var/lib/brokkrmedia
+Environment=PATH=/opt/brokkrmedia/bin:/usr/local/bin:/usr/bin:/bin
+Environment=TMPDIR=/var/cache/brokkrmedia
+StateDirectory=brokkrmedia-ui
+StateDirectoryMode=0700
+Environment=BROKKR_STATE=/var/lib/brokkrmedia-ui
+CacheDirectory=brokkrmedia
+CacheDirectoryMode=0700
+ExecStart=/usr/local/lib/brokkrmedia/brokkrmedia
+Restart=on-failure
+RestartSec=10
+Nice=10
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ProtectKernelModules=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+[Install]
+WantedBy=multi-user.target

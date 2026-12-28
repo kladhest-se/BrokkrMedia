@@ -1,0 +1,29 @@
+#!/bin/sh
+set -eu
+cd /var/lib/brokkrmedia
+case "${1:-}" in
+ admin)
+  /usr/local/lib/brokkrmedia/brokkrmedia admin
+  chgrp brokkrmedia admin.digest
+  chmod 0640 admin.digest
+  systemctl try-restart brokkrmedia
+  ;;
+ check)
+  export PATH=/opt/brokkrmedia/bin:/usr/local/bin:/usr/sbin:/usr/bin:/bin
+  runuser -u brokkrmedia -- ffprobe -version | head -1
+  runuser -u brokkrmedia -- ffmpeg -hide_banner -encoders 2>/dev/null | grep -E 'libx26[45] |h264_vaapi |hevc_vaapi | aac ' || true
+  for codec in h264 hevc;do
+   if runuser -u brokkrmedia -- ffmpeg -nostdin -v error -vaapi_device "${2:-/dev/dri/renderD128}" -f lavfi -i color=size=1280x720 -vf format=nv12,hwupload -frames:v 3 -c:v "${codec}_vaapi" -qp 23 -f null -;then
+    echo "$codec VAAPI passed"
+   else echo "$codec VAAPI unavailable";fi
+  done
+  ;;
+ pair|revoke)
+  test -n "${2:-}" || exit 1
+  /usr/local/lib/brokkrmedia/brokkrmedia "$1" "$2"
+  rm -f "/var/lib/brokkrmedia-ui/web-$2.hash"
+  if [ "$1" = pair ];then chgrp brokkrmedia "$2.hash";chmod 0640 "$2.hash";fi
+  systemctl try-restart brokkrmedia
+  ;;
+ *) echo 'brokkrmediactl admin | check [render-device] | pair APP | revoke APP';exit 1;;
+esac

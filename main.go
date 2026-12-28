@@ -1,0 +1,326 @@
+package main
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"math/big"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+type Config struct {
+	Finished      map[string]string
+	WorkDir       string
+	Listen        string
+	Roots         map[string]map[string]string
+	From, Until   int
+	PlexTokenFile string
+	Encoder       string
+	Device        string
+}
+type Worker struct {
+	Config
+	keys map[string][32]byte
+	ui   dashboard
+}
+type request struct {
+	Shared         bool
+	Probe          string
+	destination    string
+	Op, Root, Path string
+	Size, Modified int64
+}
+type result struct {
+	File            string
+	State, Detail   string
+	Percent, Height int
+	Size            int64
+	Digest          string
+}
+
+func save(name string, data []byte) error {
+	f, e := os.CreateTemp(".", ".new-")
+	if e != nil {
+		return e
+	}
+	defer os.Remove(f.Name())
+	_, e = f.Write(data)
+	if e == nil {
+		e = f.Sync()
+	}
+	ce := f.Close()
+	if e != nil {
+		return e
+	}
+	if ce != nil {
+		return ce
+	}
+	return os.Rename(f.Name(), name)
+}
+func check(e error) {
+	if e != nil {
+		log.Fatal(e)
+	}
+}
+func read(name string) []byte { b, e := os.ReadFile(name); check(e); return b }
+
+var clientID = regexp.MustCompile("^[a-z][a-z0-9_-]{0,62}$")
+
+func validClient(name string) bool { return clientID.MatchString(name) }
+func main() {
+	if len(os.Args) == 2 && os.Args[1] == "init" {
+		if _, e := os.Stat("server.key"); !os.IsNotExist(e) {
+			log.Fatal("Already initialized")
+		}
+		pub, priv, e := ed25519.GenerateKey(rand.Reader)
+		check(e)
+		cert := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "brokkrmedia"}, DNSNames: []string{"brokkrmedia"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().AddDate(10, 0, 0), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+		der, e := x509.CreateCertificate(rand.Reader, cert, cert, pub, priv)
+		check(e)
+		check(save("server.der", der))
+		check(save("server.key", priv))
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "webcert" {
+		webCertificate()
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "admin" {
+		password := rand.Text() + rand.Text()
+		hash := sha256.Sum256([]byte(password))
+		check(save("admin.digest", hash[:]))
+		fmt.Println(password)
+		return
+	}
+	der := read("server.der")
+	if len(os.Args) == 3 && validClient(os.Args[2]) {
+		name := os.Args[2] + ".hash"
+		switch os.Args[1] {
+		case "pair":
+			secret := rand.Text() + rand.Text()
+			sum := sha256.Sum256([]byte(secret))
+			check(save(name, sum[:]))
+			fmt.Println(os.Args[2] + "." + base64.RawURLEncoding.EncodeToString(der) + "." + secret)
+			return
+		case "revoke":
+			if err := os.Remove(name); !os.IsNotExist(err) {
+				check(err)
+			}
+			return
+		}
+	}
+	if len(os.Args) != 1 {
+		log.Fatal("usage: brokkrmedia [init | pair APP | revoke APP]")
+	}
+	var w Worker
+	check(json.Unmarshal(read("config.json"), &w.Config))
+	if w.Listen == "" || w.From < 0 || w.Until < 0 || w.From > 23 || w.Until > 23 {
+		log.Fatal("Invalid listen address or schedule")
+	}
+	if w.Device == "" {
+		w.Device = "/dev/dri/renderD128"
+	}
+	w.loadDashboard()
+	w.keys = map[string][32]byte{}
+	for app := range w.Roots {
+		if !validClient(app) {
+			log.Fatalf("Invalid client ID %q", app)
+		}
+		b, e := os.ReadFile(webKey(app))
+		if os.IsNotExist(e) {
+			b, e = os.ReadFile(app + ".hash")
+		}
+		if e == nil && len(b) == 32 {
+			w.keys[app] = [32]byte(b)
+		}
+	}
+	cert := tls.Certificate{Certificate: [][]byte{der}, PrivateKey: ed25519.PrivateKey(read("server.key"))}
+	certs := []tls.Certificate{cert}
+	if _, err := os.Stat("web.crt"); !os.IsNotExist(err) {
+		web, err := tls.LoadX509KeyPair("web.crt", "web.key")
+		check(err)
+		certs = []tls.Certificate{web, cert}
+	}
+	s := http.Server{Addr: w.Listen, Handler: &w, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, Certificates: certs, GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+		if len(certs) > 1 && hello.ServerName != "brokkrmedia" && hello.ServerName != "transcodejetty" && hello.ServerName != "arrtranscoder" {
+			return &certs[0], nil
+		}
+		return &cert, nil
+	}}}
+	log.Fatal(s.ListenAndServeTLS("", ""))
+}
+func (w *Worker) allowed() bool {
+	w.ui.Lock()
+	from, until := w.ui.From, w.ui.Until
+	w.ui.Unlock()
+	h := time.Now().Hour()
+	if from < until && (h < from || h >= until) || from > until && h < from && h >= until {
+		return false
+	}
+	if w.PlexTokenFile == "" {
+		return true
+	}
+	b, e := os.ReadFile(w.PlexTokenFile)
+	if e != nil {
+		return false
+	}
+	req, _ := http.NewRequest("GET", "http://127.0.0.1:32400/status/sessions", nil)
+	req.Header.Set("X-Plex-Token", strings.TrimSpace(string(b)))
+	req.Header.Set("Accept", "application/json")
+	r, e := (&http.Client{Timeout: 4 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
+	if e != nil {
+		return false
+	}
+	defer r.Body.Close()
+	var sessions struct {
+		MediaContainer struct {
+			Size *int `json:"size"`
+		}
+	}
+	return r.StatusCode == 200 && json.NewDecoder(r.Body).Decode(&sessions) == nil && sessions.MediaContainer.Size != nil && *sessions.MediaContainer.Size == 0
+}
+func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
+	out.Header().Set("Cache-Control", "no-store")
+	if r.URL.Path != "/v1/job" {
+		w.web(out, r)
+		return
+	}
+	app := r.Header.Get("X-Transcode-Client")
+	w.ui.Lock()
+	want, ok := w.keys[app]
+	w.ui.Unlock()
+	auth := r.Header.Get("Authorization")
+	got := sha256.Sum256([]byte(strings.TrimPrefix(auth, "Bearer ")))
+	if !ok || !strings.HasPrefix(auth, "Bearer ") || subtle.ConstantTimeCompare(want[:], got[:]) != 1 {
+		http.Error(out, "Unauthorized", 401)
+		return
+	}
+	var q request
+	if r.Method != "POST" || r.URL.Path != "/v1/job" || json.NewDecoder(http.MaxBytesReader(out, r.Body, 8192)).Decode(&q) != nil {
+		http.Error(out, "Invalid request", 400)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Hour)
+	defer cancel()
+	var current *entry
+	send := func(x result) {
+		if current != nil {
+			w.ui.progress(current, x)
+		}
+		if json.NewEncoder(out).Encode(x) != nil {
+			cancel()
+		}
+		http.NewResponseController(out).Flush()
+	}
+	if q.Shared {
+		q.destination = w.Finished[app]
+		if !filepath.IsAbs(q.destination) {
+			send(result{State: "Failed", Detail: "No finished directory configured for this client"})
+			return
+		}
+		if q.Op == "test" {
+			if !probeFolder(q.destination, q.Probe) {
+				send(result{State: "Failed", Detail: "Finished folder mapping or permissions failed"})
+				return
+			}
+			send(result{State: "Connected", File: q.Probe, Detail: "Finished folder verified · " + w.capabilities(ctx, app)})
+			return
+		}
+	}
+	if q.Op == "test" {
+		send(result{State: "Connected", Detail: w.capabilities(ctx, app)})
+		return
+	}
+	base := w.Roots[app][q.Root]
+	if !filepath.IsAbs(base) || !filepath.IsLocal(q.Path) || !strings.Contains("|.mp4|.mkv|.webm|.mov|.m4v|", "|"+strings.ToLower(filepath.Ext(q.Path))+"|") || (q.Op != "scan" && q.Op != "convert") {
+		http.Error(out, "Invalid root or file", 403)
+		return
+	}
+	job, wait := w.ui.begin(app, q, cancel, q.Op != "convert" || w.allowed())
+	if job == nil {
+		send(wait)
+		return
+	}
+	current = job
+	defer func() { w.ui.finish(job, ctx.Err() != nil) }()
+	root, e := os.OpenRoot(base)
+	if e != nil {
+		send(result{State: "Failed", Detail: "Media root unavailable"})
+		return
+	}
+	defer root.Close()
+	st, e := root.Lstat(q.Path)
+	if e != nil || !st.Mode().IsRegular() || st.Size() != q.Size || st.ModTime().Unix() != q.Modified/1e9 {
+		send(result{State: "Failed", Detail: "Source missing or size changed"})
+		return
+	}
+	f, e := root.Open(q.Path)
+	if e != nil {
+		send(result{State: "Failed", Detail: "Cannot read source"})
+		return
+	}
+	defer f.Close()
+	if e = w.run(ctx, q, f, out, send); e != nil {
+		if ctx.Err() == context.Canceled {
+			send(result{State: "Cancelled", Detail: "Conversion cancelled"})
+		} else {
+			send(result{State: "Failed", Detail: e.Error()})
+		}
+	}
+}
+func deliver(f *os.File, out io.Writer, send func(result), res result) error {
+	h := sha256.New()
+	n, e := io.Copy(h, f)
+	if e != nil || n == 0 {
+		return errors.New("Cannot verify output")
+	}
+	if _, e = f.Seek(0, 0); e != nil {
+		return errors.New("Cannot reopen output")
+	}
+	res.State = "Ready"
+	res.Size = n
+	res.Digest = hex.EncodeToString(h.Sum(nil))
+	send(res)
+	_, _ = io.Copy(out, f)
+	return nil
+}
+func (w *Worker) capabilities(ctx context.Context, app string) string {
+	var a []string
+	b, _ := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-encoders").Output()
+	for _, codec := range []string{"libx264", "libx265", "h264_vaapi", "hevc_vaapi", "aac"} {
+		if strings.Contains(string(b), " "+codec+" ") {
+			a = append(a, codec)
+		}
+	}
+	if len(a) == 0 {
+		a = append(a, "No supported encoders found")
+	}
+	if _, e := exec.LookPath("ffprobe"); e != nil {
+		a = append(a, "ffprobe missing")
+	}
+	for k, path := range w.Roots[app] {
+		if st, e := os.Stat(path); e != nil || !st.IsDir() {
+			k += " unavailable"
+		}
+		a = append(a, k)
+	}
+	return strings.Join(a, " · ")
+}

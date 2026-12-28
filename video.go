@@ -1,0 +1,213 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+)
+
+type stream struct {
+	Codec       string `json:"codec_name"`
+	Type        string `json:"codec_type"`
+	Tag         string `json:"codec_tag_string"`
+	Color       string `json:"color_transfer"`
+	Pix         string `json:"pix_fmt"`
+	Disposition struct {
+		Cover int `json:"attached_pic"`
+	}
+	Width, Height, Channels int
+}
+type info struct {
+	Streams []stream
+	Format  struct{ Duration string }
+}
+
+func sourceArgs() []string {
+	path := "/proc/self/fd/3"
+	if runtime.GOOS == "darwin" {
+		path = "/dev/fd/3"
+	}
+	return []string{"-protocol_whitelist", "file", "-format_whitelist", "matroska,webm,mov,mp4,m4a,3gp,3g2,mj2", "-i", path}
+}
+func probe(ctx context.Context, f *os.File) (info, error) {
+	var x info
+	f.Seek(0, 0)
+	cmd := exec.CommandContext(ctx, "ffprobe", append([]string{"-v", "error", "-show_streams", "-show_format", "-of", "json"}, sourceArgs()...)...)
+	cmd.ExtraFiles = []*os.File{f}
+	data, e := cmd.Output()
+	if e != nil || json.Unmarshal(data, &x) != nil {
+		return x, errors.New("ffprobe could not inspect video")
+	}
+	return x, nil
+}
+func (x info) duration() float64 { d, _ := strconv.ParseFloat(x.Format.Duration, 64); return d }
+func (x info) tracks() (v, a stream) {
+	for _, s := range x.Streams {
+		if s.Type == "video" {
+			v = s
+		}
+		if s.Type == "audio" {
+			a = s
+		}
+	}
+	return
+}
+func plan(x info, path string) (result, []string) {
+	v, a := x.tracks()
+	skip := func(reason string) (result, []string) { return result{State: "Skipped", Detail: reason}, nil }
+	if v.Width <= 0 || v.Height <= 0 || v.Disposition.Cover != 0 || x.duration() <= 0 {
+		return skip("Missing video or duration")
+	}
+	expected := 1
+	if a.Codec != "" {
+		expected++
+	}
+	if len(x.Streams) != expected {
+		return skip("Multiple tracks or embedded subtitles require review")
+	}
+	if v.Color == "smpte2084" || v.Color == "arib-std-b67" || strings.Contains(v.Pix, "10") || strings.Contains(v.Pix, "12") {
+		return skip("HDR or high bit depth · original retained")
+	}
+	codec := "h264"
+	tag := "avc1"
+	if v.Width > 1920 || v.Height > 1080 || v.Codec == "hevc" {
+		codec = "hevc"
+		tag = "hvc1"
+	}
+	copyVideo := (v.Codec == "hevc" || v.Codec == "h264") && (v.Pix == "yuv420p" || v.Pix == "yuvj420p")
+	if copyVideo {
+		codec = v.Codec
+		if codec == "h264" {
+			tag = "avc1"
+		}
+	}
+	copyAudio := a.Codec == "" || a.Codec == "aac" && a.Channels <= 2
+	if copyVideo && copyAudio && strings.EqualFold(filepath.Ext(path), ".mp4") && v.Tag == tag {
+		return skip("Already compatible")
+	}
+	args := []string{"-map", "0:v:0", "-map", "0:a:0?", "-tag:v", tag}
+	if copyVideo {
+		args = append(args, "-c:v", "copy")
+	} else if codec == "hevc" {
+		args = append(args, "-c:v", "libx265", "-preset", "fast", "-crf", "23", "-x265-params", "pools=4:frame-threads=2", "-pix_fmt", "yuv420p")
+	} else {
+		args = append(args, "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-threads", "4", "-pix_fmt", "yuv420p")
+	}
+	if copyAudio {
+		args = append(args, "-c:a", "copy")
+	} else {
+		args = append(args, "-c:a", "aac", "-b:a", "192k", "-ac", "2")
+	}
+	detail := fmt.Sprintf("%dp %s → %s", v.Height, v.Codec, codec)
+	if a.Codec != "" {
+		detail += " · " + a.Codec + " → AAC"
+	}
+	return result{State: "Eligible", Detail: detail, Height: v.Height}, args
+}
+func hardware(args []string) []string {
+	for i, s := range args {
+		if s == "libx264" || s == "libx265" {
+			codec := "h264_vaapi"
+			if s == "libx265" {
+				codec = "hevc_vaapi"
+			}
+			j := i
+			for args[j] != "-c:a" {
+				j++
+			}
+			out := append([]string{}, args[:i-1]...)
+			out = append(out, "-vf", "format=nv12,hwupload", "-c:v", codec, "-qp", "23")
+			return append(out, args[j:]...)
+		}
+	}
+	return nil
+}
+func (w *Worker) encode(ctx context.Context, f *os.File, path string, args []string, hw bool, dur float64, send func(result)) error {
+	f.Seek(0, 0)
+	opts := []string{"-nostdin", "-v", "error", "-xerror", "-progress", "pipe:1"}
+	if hw {
+		opts = append(opts, "-vaapi_device", w.Device)
+	}
+	opts = append(opts, sourceArgs()...)
+	opts = append(opts, args...)
+	cmd := exec.CommandContext(ctx, "ffmpeg", append(opts, "-movflags", "+faststart", "-y", path)...)
+	cmd.ExtraFiles = []*os.File{f}
+	pipe, e := cmd.StdoutPipe()
+	if e != nil {
+		return e
+	}
+	if e = cmd.Start(); e != nil {
+		return e
+	}
+	scan := bufio.NewScanner(pipe)
+	last := -1
+	for scan.Scan() {
+		if s, ok := strings.CutPrefix(scan.Text(), "out_time_us="); ok {
+			us, _ := strconv.ParseFloat(s, 64)
+			p := max(0, min(99, int(us/10000/dur)))
+			if last != p {
+				send(result{State: "Encoding", Percent: p})
+				last = p
+			}
+		}
+	}
+	return cmd.Wait()
+}
+func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, send func(result)) error {
+	src, e := probe(ctx, f)
+	if e != nil {
+		return e
+	}
+	res, args := plan(src, q.Path)
+	if args == nil || q.Op == "scan" {
+		send(res)
+		return nil
+	}
+	send(result{State: "Encoding", Detail: res.Detail})
+	tmp, e := os.CreateTemp(w.WorkDir, "brokkr-*.mp4")
+	if e != nil {
+		return errors.New("No temporary storage")
+	}
+	name := tmp.Name()
+	tmp.Close()
+	defer os.Remove(name)
+	hw := hardware(args)
+	if hw != nil && w.Encoder != "cpu" {
+		e = w.encode(ctx, f, name, hw, true, src.duration(), send)
+	} else {
+		hw = nil
+	}
+	if hw == nil || e != nil && w.Encoder != "vaapi" && ctx.Err() == nil {
+		e = w.encode(ctx, f, name, args, false, src.duration(), send)
+	}
+	if e != nil {
+		return errors.New("FFmpeg failed. Check encoders, render access and temporary space")
+	}
+	output, e := os.Open(name)
+	if e != nil {
+		return errors.New("Cannot open converted file")
+	}
+	defer output.Close()
+	dst, e := probe(ctx, output)
+	v, a := dst.tracks()
+	sv, sa := src.tracks()
+	if e != nil || v.Width != sv.Width || v.Height != sv.Height || v.Codec != "hevc" && v.Codec != "h264" || v.Codec == "hevc" && v.Tag != "hvc1" || sa.Codec != "" && a.Codec != "aac" || dst.duration() <= 0 || math.Abs(dst.duration()-src.duration()) > 2 {
+		return errors.New("Output verification failed")
+	}
+	output.Seek(0, 0)
+	res.Detail = fmt.Sprintf("%dp · %s · %s", v.Height, v.Codec, a.Codec)
+	if q.Shared {
+		return publish(ctx, output, q.destination, send, res)
+	}
+	return deliver(output, out, send, res)
+}

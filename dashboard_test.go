@@ -1,0 +1,66 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestDashboard(t *testing.T) {
+	w := new(Worker)
+	d := &w.ui
+	d.sessions = make(map[string]time.Time)
+	sum := sha256.Sum256([]byte("private"))
+	d.password = sum[:]
+	d.path = filepath.Join(t.TempDir(), "state")
+	post := func(op, origin string, c *http.Cookie, code int) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "https://host/admin", strings.NewReader(op))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", origin)
+		r.Header.Set("X-Brokkr", "1")
+		if c != nil {
+			r.AddCookie(c)
+		}
+		out := httptest.NewRecorder()
+		w.ServeHTTP(out, r)
+		if out.Code != code {
+			t.Fatal(out.Code, out.Body.String())
+		}
+		return out
+	}
+	origin := "https://host"
+	post(`{"Op":"status"}`, origin, nil, 401)
+	post(`{"Op":"login","Password":"other"}`, origin, nil, 401)
+	c := post(`{"Op":"login","Password":"private"}`, origin, nil, 200).Result().Cookies()[0]
+	if !c.Secure || !c.HttpOnly || c.SameSite != http.SameSiteStrictMode {
+		t.Fatal("session cookie")
+	}
+	post(`{"Op":"pause"}`, "https://other", c, 403)
+	post(`{"Op":"pause"}`, origin, c, 200)
+	q := request{Path: "file.mkv", Op: "convert"}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if j, x := d.begin("alpha", q, cancel, true); j != nil || x.State != "Waiting" {
+		t.Fatal(x)
+	}
+	d.begin("beta", q, cancel, true)
+	id := d.Queue[1].ID
+	post(`{"Op":"first","ID":"`+id+`"}`, origin, c, 200)
+	post(`{"Op":"resume"}`, origin, c, 200)
+	j, _ := d.begin("beta", q, cancel, true)
+	if j == nil {
+		t.Fatal("priority")
+	}
+	post(`{"Op":"cancel","ID":"`+id+`"}`, origin, c, 200)
+	if ctx.Err() == nil {
+		t.Fatal("cancel")
+	}
+	d.finish(j, true)
+	post(`{"Op":"logout"}`, origin, c, 204)
+	post(`{"Op":"status"}`, origin, c, 401)
+}

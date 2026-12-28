@@ -1,0 +1,374 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	_ "embed"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+)
+
+//go:embed dashboard.html
+var page []byte
+
+//go:embed dashboard.js
+var script []byte
+
+//go:embed dashboard.css
+var style []byte
+
+type entry struct {
+	ID, Client, File, Op, State, Detail   string
+	Percent                               int
+	Seen, Started, Finished, Size, Output int64
+}
+type ledger struct {
+	Paused         bool
+	From, Until    int
+	Active         *entry
+	Queue, History []entry
+}
+type dashboard struct {
+	sync.Mutex
+	ledger
+	password    []byte
+	sessions    map[string]time.Time
+	stop        context.CancelFunc
+	path        string
+	lastError   string
+	encoderInfo string
+}
+
+func (w *Worker) loadDashboard() {
+	d := &w.ui
+	d.From, d.Until = w.From, w.Until
+	d.sessions = make(map[string]time.Time)
+	d.password, _ = os.ReadFile("admin.digest")
+	if dir := os.Getenv("BROKKR_STATE"); dir != "" {
+		d.path = filepath.Join(dir, "dashboard.json")
+		b, e := os.ReadFile(d.path)
+		if e == nil {
+			check(json.Unmarshal(b, &d.ledger))
+		} else if !os.IsNotExist(e) {
+			check(e)
+		}
+		if d.Active != nil {
+			d.Active.State = "Interrupted"
+			d.record(*d.Active)
+			d.Active = nil
+		}
+		d.persist()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	d.encoderInfo = w.capabilities(ctx, "")
+}
+func (d *dashboard) persist() {
+	if d.path == "" {
+		return
+	}
+	b, _ := json.Marshal(d.ledger)
+	tmp := d.path + ".tmp"
+	e := os.WriteFile(tmp, b, 0600)
+	if e == nil {
+		e = os.Rename(tmp, d.path)
+	}
+	d.lastError = ""
+	if e != nil {
+		d.lastError = "Unable to save dashboard state. Check storage permissions."
+	}
+}
+func (d *dashboard) record(j entry) {
+	j.Finished = time.Now().Unix()
+	d.History = append([]entry{j}, d.History...)
+	if len(d.History) > 100 {
+		d.History = d.History[:100]
+	}
+}
+func (d *dashboard) prune() {
+	now := time.Now().Unix()
+	keep := d.Queue[:0]
+	for _, j := range d.Queue {
+		if now-j.Seen > 90 {
+			j.State = "Expired"
+			j.Detail = "Client stopped retrying"
+			d.record(j)
+		} else {
+			keep = append(keep, j)
+		}
+	}
+	if len(keep) != len(d.Queue) {
+		d.Queue = keep
+		d.persist()
+	}
+}
+
+// A waiting client retries /v1/job to collect its stream. Never run orphaned work.
+func (d *dashboard) begin(app string, q request, stop context.CancelFunc, allowed bool) (*entry, result) {
+	d.Lock()
+	defer d.Unlock()
+	d.prune()
+	now := time.Now().Unix()
+	raw, _ := json.Marshal([]any{app, q})
+	key := fmt.Sprintf("%x", sha256.Sum256(raw))
+	if d.Active != nil && d.Active.ID == key {
+		return nil, result{State: "Waiting", Detail: "Already running"}
+	}
+	i := 0
+	for i < len(d.Queue) && d.Queue[i].ID != key {
+		i++
+	}
+	if i == len(d.Queue) {
+		if len(d.Queue) >= 256 {
+			return nil, result{State: "Waiting", Detail: "Queue full"}
+		}
+		d.Queue = append(d.Queue, entry{ID: key, Client: app, File: filepath.Base(q.Path), Op: q.Op, Size: q.Size, State: "Waiting"})
+	}
+	j := d.Queue[i]
+	j.Seen = now
+	if j.State == "Cancelled" {
+		d.Queue = append(d.Queue[:i], d.Queue[i+1:]...)
+		d.record(j)
+		d.persist()
+		return nil, result{State: "Cancelled", Detail: "Cancelled by administrator"}
+	}
+	reason := ""
+	switch {
+	case d.Paused:
+		reason = "Paused by administrator"
+	case !allowed:
+		reason = "Outside schedule or Plex busy"
+	case d.Active != nil:
+		reason = "Worker busy"
+	default:
+		for _, prior := range d.Queue[:i] {
+			if prior.State != "Cancelled" && prior.Detail != "Outside schedule or Plex busy" && now-prior.Seen < 25 {
+				reason = "Queued"
+				break
+			}
+		}
+	}
+	j.Detail = reason
+	if reason != "" {
+		d.Queue[i] = j
+		d.persist()
+		return nil, result{State: "Waiting", Detail: reason}
+	}
+	d.Queue = append(d.Queue[:i], d.Queue[i+1:]...)
+	j.Started = now
+	j.State = "Checking"
+	d.Active = &j
+	d.stop = stop
+	d.persist()
+	return &j, result{}
+}
+func (d *dashboard) progress(j *entry, x result) {
+	d.Lock()
+	defer d.Unlock()
+	if j.State == "Cancelling" {
+		return
+	}
+	j.State = x.State
+	j.Detail = x.Detail
+	j.Percent = x.Percent
+	if x.State == "Ready" {
+		j.State = "Sending"
+		j.Output = x.Size
+		j.Percent = 100
+	}
+}
+func (d *dashboard) finish(j *entry, interrupted bool) {
+	d.Lock()
+	defer d.Unlock()
+	switch {
+	case j.State == "Cancelling":
+		j.State = "Cancelled"
+	case interrupted:
+		j.State = "Interrupted"
+	case j.State == "Sending":
+		j.State = "Sent"
+	}
+	d.record(*j)
+	d.Active = nil
+	d.stop = nil
+	d.persist()
+}
+
+const cookieName = "__Host-brokkr"
+
+func (d *dashboard) action(op, id string, from, until int) error {
+	switch op {
+	case "pause", "resume":
+		d.Paused = op == "pause"
+	case "schedule":
+		if from < 0 || until < 0 || from > 23 || until > 23 {
+			return errors.New("Invalid hours")
+		}
+		d.From, d.Until = from, until
+	case "cancel", "first":
+		if op == "cancel" && d.Active != nil && d.Active.ID == id && d.stop != nil && (d.Active.State == "Checking" || d.Active.State == "Encoding") {
+			d.Active.State = "Cancelling"
+			d.stop()
+			return nil
+		}
+		for i, j := range d.Queue {
+			if j.ID != id || j.State == "Cancelled" {
+				continue
+			}
+			if op == "cancel" {
+				d.Queue[i].State = "Cancelled"
+			} else {
+				copy(d.Queue[1:i+1], d.Queue[:i])
+				d.Queue[0] = j
+			}
+			return nil
+		}
+		return errors.New("Job no longer available")
+	default:
+		return errors.New("Unknown action")
+	}
+	return nil
+}
+func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
+	h := out.Header()
+	h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "no-referrer")
+	if r.TLS == nil {
+		http.Error(out, "HTTPS required", 403)
+		return
+	}
+	if r.Method == "GET" {
+		switch r.URL.Path {
+		case "/":
+			h.Set("Content-Type", "text/html; charset=utf-8")
+			out.Write(page)
+			return
+		case "/dashboard.css":
+			h.Set("Content-Type", "text/css")
+			out.Write(style)
+			return
+		case "/dashboard.js":
+			h.Set("Content-Type", "text/javascript")
+			out.Write(script)
+			return
+		}
+	}
+	if r.URL.Path != "/admin" {
+		http.NotFound(out, r)
+		return
+	}
+	if r.Method != "POST" || r.Header.Get("Origin") != "https://"+r.Host || r.Header.Get("X-Brokkr") != "1" || r.Header.Get("Content-Type") != "application/json" {
+		http.Error(out, "Forbidden", 403)
+		return
+	}
+	var input struct {
+		Op, ID, Password, Digest string
+		From, Until              int
+	}
+	if json.NewDecoder(http.MaxBytesReader(out, r.Body, 2048)).Decode(&input) != nil {
+		http.Error(out, "Invalid request", 400)
+		return
+	}
+	d := &w.ui
+	d.Lock()
+	defer d.Unlock()
+	now := time.Now()
+	for s, expiry := range d.sessions {
+		if !expiry.After(now) {
+			delete(d.sessions, s)
+		}
+	}
+	key := ""
+	if c, e := r.Cookie(cookieName); e == nil {
+		key = c.Value
+	}
+	set := func(value string, age int) {
+		http.SetCookie(out, &http.Cookie{Name: cookieName, Value: value, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: age})
+	}
+	if input.Op == "login" {
+		sum := sha256.Sum256([]byte(input.Password))
+		if len(d.password) != 32 || subtle.ConstantTimeCompare(sum[:], d.password) != 1 {
+			http.Error(out, "Sign-in failed", 401)
+			return
+		}
+		delete(d.sessions, key)
+		if len(d.sessions) >= 64 {
+			http.Error(out, "Session limit reached", 429)
+			return
+		}
+		key = rand.Text() + rand.Text()
+		d.sessions[key] = now.Add(8 * time.Hour)
+		set(key, 28800)
+	}
+	if _, ok := d.sessions[key]; !ok {
+		http.Error(out, "Sign in", 401)
+		return
+	}
+	if input.Op == "logout" {
+		delete(d.sessions, key)
+		set("", -1)
+		out.WriteHeader(204)
+		return
+	}
+	d.prune()
+	if input.Op == "register" {
+		id := input.ID
+		hash, e := hex.DecodeString(input.Digest)
+		if !validClient(id) || len(w.Roots[id]) == 0 || e != nil || len(hash) != 32 {
+			http.Error(out, "Configure this client’s media folders first", 400)
+			return
+		}
+		cert, e := os.ReadFile("server.der")
+		if e != nil || saveWebKey(id, hash) != nil {
+			http.Error(out, "Cannot save client registration", 500)
+			return
+		}
+		w.keys[id] = [32]byte(hash)
+		h.Set("Content-Type", "application/json")
+		json.NewEncoder(out).Encode(map[string]string{"Certificate": base64.RawURLEncoding.EncodeToString(cert)})
+		return
+	}
+	if input.Op != "status" && input.Op != "login" {
+		if e := d.action(input.Op, input.ID, input.From, input.Until); e != nil {
+			http.Error(out, e.Error(), 409)
+			return
+		}
+		d.persist()
+	}
+	clients := map[string]any{}
+	for id, roots := range w.Roots {
+		_, paired := w.keys[id]
+		clients[id] = map[string]any{"Paired": paired, "Folders": len(roots), "Roots": roots, "Finished": w.Finished[id]}
+	}
+	h.Set("Content-Type", "application/json")
+	json.NewEncoder(out).Encode(map[string]any{"Jobs": d.ledger, "Clients": clients, "Work": w.WorkDir, "Device": w.Device, "Mode": w.Encoder, "Encoders": d.encoderInfo, "Plex": w.PlexTokenFile != "", "Time": now.Format("15:04 MST"), "Warning": d.lastError})
+}
+
+func webKey(id string) string { return filepath.Join(os.Getenv("BROKKR_STATE"), "web-"+id+".hash") }
+func saveWebKey(id string, hash []byte) error {
+	path := webKey(id)
+	f, e := os.CreateTemp(filepath.Dir(path), ".pair-")
+	if e != nil {
+		return e
+	}
+	defer os.Remove(f.Name())
+	_, e = f.Write(hash)
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if e != nil {
+		return e
+	}
+	return os.Rename(f.Name(), path)
+}
