@@ -17,7 +17,7 @@ import (
 func downloadSample(ctx context.Context, dir, tool string) (string, string) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, tool, "--ignore-config", "--no-plugin-dirs", "--no-cache-dir", "--no-playlist", "--no-progress", "--retries", "1", "--socket-timeout", "15",
+	cmd := exec.CommandContext(ctx, tool, "--js-runtimes", "deno:"+filepath.Join(filepath.Dir(tool), "deno"), "--ignore-config", "--no-plugin-dirs", "--no-cache-dir", "--no-playlist", "--no-progress", "--retries", "1", "--socket-timeout", "15",
 		"--download-sections", "*00:00:30-00:01:00", "--merge-output-format", "mkv", "-o", "sample.%(ext)s",
 		"-f", "bv[height=2160][dynamic_range=SDR][vcodec^=av01]+ba/bv[height=2160][dynamic_range=SDR][vcodec^=vp9]+ba")
 	if tools := os.Getenv("BROKKR_TOOLS"); tools != "" {
@@ -25,7 +25,7 @@ func downloadSample(ctx context.Context, dir, tool string) (string, string) {
 	}
 	cmd.Args = append(cmd.Args, "https://www.youtube.com/watch?v=aqz-KE-bpKQ")
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "TMPDIR="+filepath.Dir(tool), "HOME="+dir)
+	cmd.Env = append(os.Environ(), "DENO_DIR="+filepath.Join(filepath.Dir(tool), "deno-cache"), "TMPDIR="+filepath.Dir(tool), "HOME="+dir)
 	// yt-dlp launches FFmpeg for partial downloads.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
@@ -58,7 +58,7 @@ func downloadError(err error) string {
 	case strings.Contains(msg, "429"):
 		return "YouTube rate limited this request. Try later."
 	case strings.Contains(msg, "no supported javascript runtime"):
-		return "yt-dlp failed and found no JavaScript runtime. Check Deno on the worker PATH."
+		return "yt-dlp failed and found no JavaScript runtime. The private Deno runtime was unavailable to yt-dlp."
 	case strings.Contains(msg, "requested format is not available"):
 		return "YouTube did not offer a matching 4K SDR AV1 or VP9 stream."
 	case strings.Contains(msg, "permission denied"):

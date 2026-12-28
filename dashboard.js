@@ -100,6 +100,7 @@ function signedIn(ok){
  document.querySelector('main').hidden=!ok
  if(!ok){
   editing=false;limitEditing=false;offset=0
+  $('changePassword').reset()
   $('confirmPassword').value=''
   delete $('source').dataset.key; $('sample').value=''
   for(const id of ['active','waiting','apps','log','system','results','stage','source'])$(id).replaceChildren()
@@ -112,11 +113,12 @@ async function send(Op,data={}){
   const r=await fetch('/admin',{method:'POST',headers:{'Content-Type':'application/json','X-Brokkr':'1'},body:JSON.stringify({Op,Offset:offset,...data}),signal:AbortSignal.timeout(10000)})
   if(r.status===401||r.status===204){
    signedIn(false)
-   $('error').textContent=Op==='login'?'Invalid username or password.':''
+   $('error').textContent=Op==='changePassword'&&r.status===204?'Password changed. Sign in again.':Op==='login'?'Invalid username or password.':''
    return
   }
   if(!r.ok){
    const message=await r.text()
+   if(Op==='changePassword'){$('passwordMessage').textContent=message;return}
    if(Op==='disableLogin'||Op==='enableLogin'){$('accessError').textContent=message;return}
    throw Error(message)
   }
@@ -129,6 +131,7 @@ async function send(Op,data={}){
    return
   }
   signedIn(true)
+  if(Op==='changePassword')$('passwordMessage').textContent='Password changed.'
   if(Op==='schedule'){editing=false;$('saved').textContent=x.Warning?'Hours changed in memory only.':'Hours saved.'}
   if(Op==='parallel'){limitEditing=false;$('limitStatus').textContent='Job limit saved.'}
   render(x)
@@ -148,6 +151,14 @@ $('schedule').onsubmit=e=>{e.preventDefault();send('schedule',{From:+$('from').v
 for(let i=1;i<=8;i++)$('parallel').add(new Option(i,i))
 $('parallel').onchange=()=>{limitEditing=true;$('limitStatus').textContent=''}
 $('limits').onsubmit=e=>{e.preventDefault();send('parallel',{Parallel:+$('parallel').value})}
+$('changePassword').onsubmit=e=>{
+ e.preventDefault()
+ const NewPassword=$('newPassword').value
+ if(NewPassword!==$('repeatPassword').value){$('passwordMessage').textContent='New passwords do not match.';return}
+ $('passwordMessage').textContent=''
+ send('changePassword',{Password:$('current').value,NewPassword})
+ e.target.reset()
+}
 $('access').onsubmit=e=>{
  e.preventDefault()
  if(!openAccess&&!confirm('Allow anyone who can reach this dashboard to administer BrokkrMedia?'))return

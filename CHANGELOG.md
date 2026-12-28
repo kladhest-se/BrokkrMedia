@@ -13,3 +13,4 @@
 - Benchmark generated video, mapped files or a temporary YouTube sample.
 - Install private FFmpeg and ffprobe tools for conversions and benchmarks.
 - Configure parallel work and dashboard access, and browse SQLite job history and totals.
+- Manage job limits, hours, sign-in and password changes in Settings.

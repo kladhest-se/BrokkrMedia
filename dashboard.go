@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"database/sql"
 	_ "embed"
 	"encoding/base64"
@@ -17,6 +16,7 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 //go:embed dashboard.html
@@ -45,16 +45,17 @@ type ledger struct {
 type dashboard struct {
 	sync.Mutex
 	ledger
-	password    []byte
-	sessions    map[string]time.Time
-	stops       map[string]context.CancelFunc
-	db          *sql.DB
-	stats       totals
-	pending     []entry
-	lastError   string
-	encoderInfo string
-	Bench       benchmark
-	cancelBench context.CancelFunc
+	password     []byte
+	passwordPath string
+	sessions     map[string]time.Time
+	stops        map[string]context.CancelFunc
+	db           *sql.DB
+	stats        totals
+	pending      []entry
+	lastError    string
+	encoderInfo  string
+	Bench        benchmark
+	cancelBench  context.CancelFunc
 }
 
 func (w *Worker) loadDashboard() {
@@ -64,6 +65,7 @@ func (w *Worker) loadDashboard() {
 	d.sessions = make(map[string]time.Time)
 	d.password, _ = os.ReadFile("admin.digest")
 	if dir := os.Getenv("BROKKR_STATE"); dir != "" {
+		check(d.loadPassword(dir))
 		check(d.openState(dir))
 		if d.Active != nil {
 			d.Active.State = "Interrupted"
@@ -292,9 +294,9 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Op, ID, Username, Password, Digest, Root, Path string
-		YouTube                                        bool
-		From, Until, Offset, Parallel                  int
+		Op, ID, Username, Password, NewPassword, Digest, Root, Path string
+		YouTube                                                     bool
+		From, Until, Offset, Parallel                               int
 	}
 	if json.NewDecoder(http.MaxBytesReader(out, r.Body, 2048)).Decode(&input) != nil {
 		http.Error(out, "Invalid request", 400)
@@ -317,8 +319,8 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		http.SetCookie(out, &http.Cookie{Name: cookieName, Value: value, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: age})
 	}
 	if input.Op == "login" && !d.OpenAccess {
-		sum := sha256.Sum256([]byte(input.Password))
-		if input.Username != "admin" || len(d.password) != 32 || subtle.ConstantTimeCompare(sum[:], d.password) != 1 {
+
+		if input.Username != "admin" || !d.accepts(input.Password) {
 			http.Error(out, "Sign-in failed", 401)
 			return
 		}
@@ -344,8 +346,8 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 	d.prune()
 	if input.Op == "register" {
 		if d.OpenAccess {
-			sum := sha256.Sum256([]byte(input.Password))
-			if subtle.ConstantTimeCompare(sum[:], d.password) != 1 {
+
+			if !d.accepts(input.Password) {
 				http.Error(out, "Confirm the administrator password to register a client.", 403)
 				return
 			}
@@ -366,9 +368,27 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(out).Encode(map[string]string{"Certificate": base64.RawURLEncoding.EncodeToString(cert)})
 		return
 	}
-	if input.Op == "disableLogin" || input.Op == "enableLogin" {
-		sum := sha256.Sum256([]byte(input.Password))
-		if d.db == nil || len(d.password) != 32 || subtle.ConstantTimeCompare(sum[:], d.password) != 1 {
+	if input.Op == "changePassword" {
+		if !d.accepts(input.Password) {
+			http.Error(out, "Incorrect current password.", 403)
+			return
+		}
+		if utf8.RuneCountInString(input.NewPassword) < 12 || len(input.NewPassword) > 256 || input.NewPassword == input.Password {
+			http.Error(out, "Choose a different password with at least 12 characters and at most 256 bytes.", 400)
+			return
+		}
+		if d.passwordPath == "" || d.changePassword(input.NewPassword) != nil {
+			http.Error(out, "Could not save password. Check storage permissions.", 500)
+			return
+		}
+		set("", -1)
+		if !d.OpenAccess {
+			out.WriteHeader(204)
+			return
+		}
+	} else if input.Op == "disableLogin" || input.Op == "enableLogin" {
+
+		if d.db == nil || !d.accepts(input.Password) {
 			http.Error(out, "Check the administrator password.", 403)
 			return
 		}

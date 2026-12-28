@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -119,7 +120,27 @@ func (w *Worker) runBenchmark(ctx context.Context, base, path string, youtube bo
 			return
 		}
 		defer cleanup()
+		version, err := toolVersion(ctx, tool)
+		if err != nil {
+			unavailable("Verified yt-dlp could not start. Check temporary directory execution permissions.")
+			return
+		}
 		d.Lock()
+		d.Bench.Results = append(d.Bench.Results, "Verified yt-dlp · "+version)
+		d.Bench.Stage = "Downloading and verifying Deno"
+		d.Unlock()
+		deno, err := fetchAsset(ctx, filepath.Dir(tool), &http.Client{Timeout: 90 * time.Second, CheckRedirect: releaseRedirect}, denoRelease, denoAsset, "deno.zip")
+		if err != nil {
+			unavailable("Could not download or verify Deno from GitHub. Check network and temporary space.")
+			return
+		}
+		runtimeVersion, err := toolVersion(ctx, deno)
+		if err != nil {
+			unavailable("Verified Deno could not start on this host.")
+			return
+		}
+		d.Lock()
+		d.Bench.Results = append(d.Bench.Results, "Verified runtime · "+runtimeVersion)
 		d.Bench.Stage = "Downloading Big Buck Bunny · 4K"
 		d.Unlock()
 		start := time.Now()
@@ -129,7 +150,7 @@ func (w *Worker) runBenchmark(ctx context.Context, base, path string, youtube bo
 			return
 		}
 		d.Lock()
-		d.Bench.Results = []string{fmt.Sprintf("YouTube download · %.1f s", time.Since(start).Seconds())}
+		d.Bench.Results = append(d.Bench.Results, fmt.Sprintf("YouTube clip downloaded with yt-dlp · %.1f s", time.Since(start).Seconds()))
 		d.Unlock()
 		base, path = dir, name
 	}

@@ -64,7 +64,9 @@ sudo /usr/local/sbin/brokkrmediactl check
 
 [Setup](SETUP.md) · [API](API.md) · [Changelog](CHANGELOG.md) · [GPLv3](licence.md)
 
-## Worker settings and history
+## Settings and history
+
+Open **Settings** beside **Worker** for parallel jobs, conversion hours, dashboard access and password changes. Under **Change password**, enter the current password and confirm a new one of at least 12 characters. All dashboard sessions end. Client pairings remain valid. For recovery, run `sudo brokkrmediactl admin` while the worker is idle.
 
 - **Parallel jobs** sets a limit of 1–8 active requests, including scans. Start with one. Clients must submit overlapping requests to use more slots. Lowering the limit lets current jobs finish.
 - **Dashboard access** requires sign-in by default. Confirm the admin password to change this. With sign-in off, anyone who can reach the dashboard can inspect paths and history, manage jobs and change worker limits. Restrict access to trusted devices. HTTPS, client credentials and password confirmation for new registrations remain active.
@@ -76,6 +78,6 @@ Open **Worker → Performance test** when the queue is idle during conversion ho
 
 - **Generated video** tests 1080p H.264 and 4K HEVC at 30 fps with the worker's encoder settings.
 - **Mapped folder** tests up to 30 seconds from a relative path such as `Show/episode.mkv`. Choose an SDR source that needs video encoding.
-- **YouTube** fetches the latest Linux x86-64 yt-dlp from [official releases](https://github.com/yt-dlp/yt-dlp/releases) into a private temporary directory, verifies GitHub's SHA-256 digest and requests 30 seconds of [Big Buck Bunny](https://www.youtube.com/watch?v=aqz-KE-bpKQ) in 4K SDR. AV1 is preferred, with VP9 as fallback. No global installation or browser cookies. The tool, sample and output are removed after the run. The temporary directory must allow execution. If the download fails, a generated 4K 30 fps test measures encoding only. Use a mapped file to include decoding.
+- **YouTube** fetches Linux x86-64 [yt-dlp](https://github.com/yt-dlp/yt-dlp/releases) and [Deno](https://github.com/denoland/deno/releases) into a private temporary directory, verifies both SHA-256 digests, reports their versions and requests 30 seconds of [Big Buck Bunny](https://www.youtube.com/watch?v=aqz-KE-bpKQ) in 4K SDR. AV1 is preferred, with VP9 as fallback. No global installation or browser cookies. The tools, sample and output are removed after the run. The temporary directory must allow execution. If the download fails, a generated 4K 30 fps test measures encoding only. Use a mapped file to include decoding.
 
 Download time is separate. A speed of 1× keeps pace with the sample. Below 1× can still work for overnight queues. Compare a typical file with generated video before upgrading. Decoding, storage and frame rate can affect the difference. Tests do not verify Plex Direct Play.

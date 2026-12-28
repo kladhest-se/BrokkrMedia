@@ -14,6 +14,10 @@ import (
 func TestDashboard(t *testing.T) {
 	w := new(Worker)
 	d := &w.ui
+	dir := t.TempDir()
+	if err := d.loadPassword(dir); err != nil {
+		t.Fatal(err)
+	}
 	d.sessions = make(map[string]time.Time)
 	sum := sha256.Sum256([]byte("private"))
 	d.password = sum[:]
@@ -80,6 +84,16 @@ func TestDashboard(t *testing.T) {
 	post(`{"Op":"enableLogin","Password":"private"}`, origin, nil, 204)
 	post(`{"Op":"status"}`, origin, c, 401)
 	c = post(`{"Op":"login","Username":"admin","Password":"private"}`, origin, nil, 200).Result().Cookies()[0]
+	post(`{"Op":"changePassword","Password":"other","NewPassword":"example password"}`, origin, c, 403)
+	post(`{"Op":"changePassword","Password":"private","NewPassword":"short"}`, origin, c, 400)
+	post(`{"Op":"changePassword","Password":"private","NewPassword":"example password"}`, origin, c, 204)
+	post(`{"Op":"status"}`, origin, c, 401)
+	post(`{"Op":"login","Username":"admin","Password":"private"}`, origin, nil, 401)
+	d.password = sum[:]
+	if err := d.loadPassword(dir); err != nil {
+		t.Fatal(err)
+	}
+	c = post(`{"Op":"login","Username":"admin","Password":"example password"}`, origin, nil, 200).Result().Cookies()[0]
 	post(`{"Op":"logout"}`, origin, c, 204)
 	post(`{"Op":"status"}`, origin, c, 401)
 }

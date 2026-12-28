@@ -9,3 +9,4 @@ admin.digest
 web.key
 web.crt
 dashboard.json*
+dashboard.password

@@ -33,13 +33,13 @@ The worker processes one file at a time across both apps. It copies compatible v
 
 ## HTTPS dashboard
 
-The installer generates a separate admin password on first install. Save it privately and verify the printed SHA-256 certificate fingerprint before signing in. Use https://media-host:8790/ with the host's actual name. Allow the NAS and trusted administrator devices through the firewall. Use username `admin` and the dashboard password. Worker → Dashboard access can disable dashboard sign-in for trusted networks. Sessions expire after eight hours. Reset the password with `sudo /usr/local/sbin/brokkrmediactl admin` while idle. This restarts the service.
+The installer generates a separate admin password on first install. Save it privately and verify the printed SHA-256 certificate fingerprint before signing in. Use https://media-host:8790/ with the host's actual name. Allow the NAS and trusted administrator devices through the firewall. Use username `admin` and the dashboard password. Settings → Dashboard access can disable dashboard sign-in for trusted networks. Sessions expire after eight hours. Reset the password with `sudo /usr/local/sbin/brokkrmediactl admin` while idle. This restarts the service.
 
 The generated browser certificate is self-signed and expires after one year. To use your own trusted certificate, replace web.crt (PEM chain) and web.key (PEM private key) under /var/lib/brokkrmedia with root-owned files readable by the brokkrmedia group only, then restart. Use a DNS name distinct from the reserved client TLS names brokkrmedia, transcodejetty and arrtranscoder. Leave server.key and server.der in place for paired API clients.
 
 When upgrading, run the installer in the extracted directory, then `sudo systemctl restart brokkrmedia`. Existing pairings remain valid. Skip the pair commands for previously linked applications.
 
-The dashboard shows active and submitted waiting jobs, client folder paths, encoders and 100 results per page. It saves the schedule, pause state and activity in /var/lib/brokkrmedia-ui/dashboard.sqlite. The initial hours come from config.json. Edit them in Worker thereafter. Pause holds new work. Cancel stops an encode or cancels a waiting request on its next retry. Clients retain unsubmitted jobs and retry control. Waiting entries expire after 90 seconds without a retry. Interrupted jobs require a client retry.
+The dashboard shows active and submitted waiting jobs, client folder paths, encoders and 100 results per page. It saves the schedule, pause state and activity in /var/lib/brokkrmedia-ui/dashboard.sqlite. The initial hours come from config.json. Edit them in Settings thereafter. Pause holds new work. Cancel stops an encode or cancels a waiting request on its next retry. Clients retain unsubmitted jobs and retry control. Waiting entries expire after 90 seconds without a retry. Interrupted jobs require a client retry.
 
 ## Optional shared finished folders
 

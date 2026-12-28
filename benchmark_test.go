@@ -87,3 +87,19 @@ func TestOfflineBenchmarkFallback(t *testing.T) {
 		t.Fatal(w.ui.Bench)
 	}
 }
+
+func TestPrivateRuntime(t *testing.T) {
+	dir := t.TempDir()
+	tool := filepath.Join(dir, "yt-dlp")
+	script := `#!/bin/sh
+test "$1" = --js-runtimes && test "$2" = "deno:${0%/*}/deno" || exit 2
+echo sample > sample.mkv
+`
+	if err := os.WriteFile(tool, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	name, msg := downloadSample(context.Background(), dir, tool)
+	if name != "sample.mkv" {
+		t.Fatal(msg)
+	}
+}

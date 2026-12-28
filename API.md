@@ -24,7 +24,7 @@ Handle HTTP 400 for malformed requests, 401 for invalid credentials and 403 for 
 * Encoding provides progress in Percent. Continue reading.
 * Ready is followed immediately after its newline by Size raw MP4 bytes. Read through the same buffered reader. Verify the SHA-256 hexadecimal Digest before publishing the temporary file. Discard partial files on errors or early EOF. Never overwrite a source that changed during conversion.
 
-Closing the connection cancels work. Requests have a 12-hour limit. The worker defaults to one active job. Administrators can allow up to eight parallel jobs in Worker settings.
+Closing the connection cancels work. Requests have a 12-hour limit. The worker defaults to one active job. Administrators can allow up to eight parallel jobs in Settings.
 
 ## Optional shared delivery
 

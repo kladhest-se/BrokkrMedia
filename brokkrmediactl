@@ -6,6 +6,7 @@ case "${1:-}" in
   /opt/brokkrmedia/bin/brokkrmedia admin
   chgrp brokkrmedia admin.digest
   chmod 0640 admin.digest
+  rm -f /var/lib/brokkrmedia-ui/dashboard.password
   systemctl try-restart brokkrmedia
   ;;
  check)

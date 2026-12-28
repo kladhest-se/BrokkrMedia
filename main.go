@@ -57,7 +57,7 @@ type result struct {
 }
 
 func save(name string, data []byte) error {
-	f, e := os.CreateTemp(".", ".new-")
+	f, e := os.CreateTemp(filepath.Dir(name), ".new-")
 	if e != nil {
 		return e
 	}
