@@ -8,15 +8,22 @@ Manage submitted jobs, history and conversion hours in the password-protected HT
 
 Use an x86-64 Linux host with systemd, Git, OpenSSL, Go, FFmpeg and ffprobe. On openSUSE Leap 16.1, install the build tools with `sudo zypper install git openssl go1.26`. Go can download the toolchain required by [go.mod](go.mod) on the first build.
 
+### 1. Clone and install
+
+Run this from any directory. Git creates `src` during the clone, even if `/opt/brokkrmedia/bin` already contains FFmpeg. If you already have the checkout, follow [Update from the checkout](#update-from-the-checkout). As root, omit `sudo`.
+
 ```sh
-sudo mkdir -p /opt/brokkrmedia
-sudo git clone https://github.com/kladhest-se/BrokkrMedia.git /opt/brokkrmedia/src
-cd /opt/brokkrmedia/src
-sudo env GOTOOLCHAIN=auto CGO_ENABLED=0 go build -trimpath -o brokkrmedia .
+sudo mkdir -p /opt/brokkrmedia &&
+cd /opt/brokkrmedia &&
+sudo git clone https://github.com/kladhest-se/BrokkrMedia.git src &&
+cd src &&
+sudo env GOTOOLCHAIN=auto CGO_ENABLED=0 go build -trimpath -o brokkrmedia . &&
 sudo ./install.sh
 ```
 
 The worker and control tool install in `/opt/brokkrmedia/bin` alongside any existing FFmpeg binaries. The installer keeps configuration and keys in `/var/lib/brokkrmedia` and links `/usr/local/sbin/brokkrmediactl` to the new tool.
+
+### 2. Configure and check the encoders
 
 Save the dashboard password and certificate fingerprint printed during installation.
 
@@ -28,6 +35,15 @@ sudo /usr/local/sbin/brokkrmediactl check
 - Set `Listen` to the host’s LAN IP and port, for example `192.168.1.20:8790`. Restrict access to trusted clients and administrators.
 - In `Roots`, map each NAS share name to its Linux mount path. For example, map `media-video-tv` to `/mnt/nas/media-video-tv`. Give the `brokkrmedia` user read access.
 - Check for ffprobe, AAC, libx264 and libx265. VAAPI is optional. If your system lacks codecs, put compatible `ffmpeg` and `ffprobe` binaries in `/opt/brokkrmedia/bin/` and repeat the check.
+
+The check prints the paths and versions used by the service account. If it unexpectedly selects `/usr/bin/ffmpeg` or reports an unknown encoder, verify that the service account can execute both private binaries and traverse their parent directories.
+
+```sh
+sudo -u brokkrmedia /opt/brokkrmedia/bin/ffmpeg -version
+sudo -u brokkrmedia /opt/brokkrmedia/bin/ffprobe -version
+```
+
+### 3. Start the service
 
 ```sh
 sudo systemctl enable --now brokkrmedia
@@ -45,7 +61,8 @@ cd /opt/brokkrmedia/src &&
 sudo git pull --ff-only &&
 sudo env GOTOOLCHAIN=auto CGO_ENABLED=0 go build -trimpath -o brokkrmedia . &&
 sudo ./install.sh &&
-sudo systemctl restart brokkrmedia
+sudo systemctl restart brokkrmedia &&
+sudo /usr/local/sbin/brokkrmediactl check
 ```
 
 [PlayArr](https://github.com/kladhest-se/PlayArr) and [PodArr](https://github.com/kladhest-se/PodArr) include optional integrations. Other clients can use the [HTTPS API](API.md).
