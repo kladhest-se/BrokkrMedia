@@ -3,6 +3,7 @@ Description=BrokkrMedia authenticated video worker
 Wants=network-online.target
 After=network-online.target remote-fs.target
 [Service]
+Type=exec
 User=brokkrmedia
 Group=brokkrmedia
 WorkingDirectory=/var/lib/brokkrmedia
