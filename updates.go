@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"runtime"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -53,6 +54,17 @@ func githubJSON(ctx context.Context, client *http.Client, path string, dst any) 
 	defer res.Body.Close()
 	if res.StatusCode == 404 && path == "releases/latest" {
 		return errors.New("No stable release published yet")
+	}
+	if res.StatusCode == http.StatusForbidden || res.StatusCode == http.StatusTooManyRequests {
+		if seconds, err := strconv.Atoi(res.Header.Get("Retry-After")); err == nil && seconds >= 0 {
+			return fmt.Errorf("GitHub returned %s. Retry in %d seconds", res.Status, seconds)
+		}
+		if res.Header.Get("X-RateLimit-Remaining") == "0" {
+			if reset, err := strconv.ParseInt(res.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil {
+				return fmt.Errorf("GitHub API rate limit reached. Retry after %s", time.Unix(reset, 0).UTC().Format(time.RFC1123))
+			}
+			return errors.New("GitHub API rate limit reached. Try again later")
+		}
 	}
 	if res.StatusCode != 200 {
 		return fmt.Errorf("GitHub returned %s", res.Status)

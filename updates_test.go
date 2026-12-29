@@ -92,3 +92,22 @@ func TestBuildHistory(t *testing.T) {
 		t.Fatal("unexpected history")
 	}
 }
+
+func TestUpdateForbidden(t *testing.T) {
+	for _, tc := range []struct {
+		header http.Header
+		want   string
+	}{
+		{nil, "GitHub returned 403 Forbidden"},
+		{http.Header{"Retry-After": {"120"}}, "Retry in 120 seconds"},
+		{http.Header{"X-Ratelimit-Remaining": {"0"}, "X-Ratelimit-Reset": {"1800000000"}}, "Retry after Fri, 15 Jan 2027 08:00:00 UTC"},
+	} {
+		client := &http.Client{Transport: updateTransport(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 403, Status: "403 Forbidden", Header: tc.header, Body: io.NopCloser(strings.NewReader(""))}, nil
+		})}
+		_, err := latestBuild(context.Background(), client, "developer")
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("want %q, got %v", tc.want, err)
+		}
+	}
+}

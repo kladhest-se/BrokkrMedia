@@ -44,7 +44,10 @@ mkdir "$work/src"
 chown brokkrbuild "$work" "$work/src"
 (
  cd "$work/src"
- runuser -u brokkrbuild -- env HOME="$work" GOTOOLCHAIN=auto CGO_ENABLED=0 GIT_TERMINAL_PROMPT=0 "$bin/update-builder" build-update "$1" "$2"
+ # The service account has no writable home. Keep Go caches inside this build.
+ runuser -u brokkrbuild -- env HOME="$work" XDG_CACHE_HOME="$work/.cache" \
+  GOCACHE="$work/.cache/go-build" GOPATH="$work/go" GOMODCACHE="$work/go/pkg/mod" \
+  GOTOOLCHAIN=auto CGO_ENABLED=0 GIT_TERMINAL_PROMPT=0 "$bin/update-builder" build-update "$1" "$2"
 )
 runuser -u brokkrbuild -- cat "$work/candidate" > "$bin/candidate"
 chmod 755 "$bin/candidate"
