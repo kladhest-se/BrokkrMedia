@@ -32,6 +32,7 @@ func manageProcess(ctx context.Context, pid int, report func(engineLoad)) func()
 	go func() {
 		defer close(done)
 		var lastE, lastD int64
+		var hadE, hadD bool
 		then := time.Now()
 		for {
 			if canLimit {
@@ -60,7 +61,7 @@ func manageProcess(ctx context.Context, pid int, report func(engineLoad)) func()
 			}
 			if report != nil {
 				var enc, dec int64
-				found := false
+				hasE, hasD := false, false
 				seen := map[string]bool{}
 				files, _ := filepath.Glob(base + "/fdinfo/*")
 				for _, f := range files {
@@ -83,23 +84,34 @@ func manageProcess(ctx context.Context, pid int, report func(engineLoad)) func()
 						if len(fields) != 3 || fields[2] != "ns" {
 							continue
 						}
-						value, _ := strconv.ParseInt(fields[1], 10, 64)
+						value, err := strconv.ParseInt(fields[1], 10, 64)
+						if err != nil || value < 0 {
+							continue
+						}
 						switch strings.TrimSuffix(fields[0], ":") {
 						case "drm-engine-enc", "drm-engine-encode":
 							enc += value
-							found = true
+							hasE = true
 						case "drm-engine-dec", "drm-engine-decode":
 							dec += value
-							found = true
+							hasD = true
 						}
 					}
 				}
 				now := time.Now()
 				delta := max(int64(now.Sub(then)), 1)
 				pct := func(n int64) int { return int(max(0, min(100, 100*n/delta))) }
-				if found {
-					report(engineLoad{pct(enc - lastE), pct(dec - lastD), true})
+				// Only compare counters present in both consecutive samples.
+				eOK, dOK := hasE && hadE && enc >= lastE, hasD && hadD && dec >= lastD
+				load := engineLoad{Available: eOK || dOK, EncodeAvailable: eOK, DecodeAvailable: dOK}
+				if eOK {
+					load.Encode = pct(enc - lastE)
 				}
+				if dOK {
+					load.Decode = pct(dec - lastD)
+				}
+				report(load)
+				hadE, hadD = hasE, hasD
 				lastE, lastD, then = enc, dec, now
 			}
 			select {

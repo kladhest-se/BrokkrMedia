@@ -27,7 +27,7 @@ function clockSpan(seconds){
 function hostMeters(x){
  const box=$('hostMeters')
  box.replaceChildren()
- function meter(title,value){
+ function meter(title,value,caption){
   const card=element('div',''),head=element('div','')
   head.className='row'
   const valid=Number.isFinite(value)
@@ -39,12 +39,25 @@ function hostMeters(x){
    bar.max=100;bar.value=value
    card.append(bar)
   }
+  if(caption)card.append(element('small',caption))
   box.append(card)
  }
  meter('Host CPU',x.Usage?.CPU)
  const cards=(x.Cards||[]).filter(c=>c.ID&&c.Mode!=='cpu')
- for(const card of cards)meter('GPU · '+card.Label,x.Usage?.GPUs?.[card.Label])
- if(!cards.length)meter('GPU',null)
+ for(const card of cards)meter('GPU activity',x.Usage?.GPUs?.[card.Label],card.Label)
+ if(!cards.length)meter('GPU activity',null)
+ const active=Object.values(x.Jobs?.Running||{}).filter(j=>j.State==='Encoding'&&!j.Detail?.startsWith('Verifying video and audio'))
+ for(const j of active){
+  const s=j.Encoding
+  if(!s?.Engines?.Available&&!/vaapi|nvenc/.test(s?.Encoder||'')&&!s?.HardwareDecode)continue
+  const label=active.length>1?j.File:'Current job · '+s.Encoder
+  meter('Video encode',enginePercent(s,'Encode'),label)
+  meter('Video decode',enginePercent(s,'Decode'),label)
+ }
+}
+function enginePercent(stats,key){
+ const engines=stats?.Engines
+ return engines?.[key+'Available']?engines[key]:null
 }
 function jobMetrics(info,j){
  const verifying=j.Detail?.startsWith('Verifying video and audio')
@@ -64,8 +77,10 @@ function jobMetrics(info,j){
   if(verifying)stat('Verifier',s.Verifier||'CPU')
   else stat('Video encoder',s.Encoder+(s.Fallback?' · CPU fallback':''))
   if(s.Engines?.Available){
-   stat('GPU encode',s.Engines.Encode+'%')
-   stat('GPU decode',s.Engines.Decode+'%')
+   for(const key of ['Encode','Decode']){
+    const value=enginePercent(s,key)
+    stat(key+' engine',value==null?'Unavailable':value+'%')
+   }
   }
   stat(verifying?'Verified':'Video time',clockSpan(s.Position)+' / '+clockSpan(s.Duration))
   if(s.FPS>0)stat('Frame rate',s.FPS.toFixed(1)+' fps')
@@ -106,6 +121,14 @@ function jobs(target,items,empty,history=false){
    stats.append(element('summary','Technical details'))
    jobMetrics(stats,j)
    row.firstChild.append(element('b',[bar.value+'%',s?.Speed>0&&s.Speed.toFixed(2)+'×',s?.FPS>0&&s.FPS.toFixed(1)+' fps',eta].filter(Boolean).join(' · ')))
+   if(!verifying&&s?.Bytes>0&&s.Position>=30&&s.Duration>s.Position){
+    const estimate=s.Bytes*s.Duration/s.Position
+    const ratio=j.Size>0?' · '+(estimate/j.Size).toFixed(1)+'× source':''
+    const size=element('small','Estimated output '+fileSize(estimate)+ratio)
+    size.title='Based on the average output bitrate so far. Final size may vary.'
+    if(j.Size>0&&estimate>2*j.Size)size.className='sizeWarning'
+    row.firstChild.append(size)
+   }
    if(stats.childElementCount>1)row.firstChild.append(stats)
   }
   row.classList.add('jobCard')

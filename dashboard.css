@@ -153,3 +153,7 @@ dialog.confirmAction{position:fixed;inset:0;margin:auto;background:#192532;color
 #updatesPanel label{flex:1;min-width:min(210px,100%)}
 #buildStatus{font-size:14px;margin-bottom:6px}
 #buildResult{overflow-wrap:anywhere}
+#hostMeters small,.encodingInfo small{display:block;color:#aabed0;margin-top:6px;line-height:1.4}
+#hostMeters small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#hostMeters>div{min-width:0}
+.encodingInfo small.sizeWarning{color:#ffcb83}

@@ -12,8 +12,9 @@ type limits struct {
 	ProtectPlex, HardwareDecode, Maintenance bool
 }
 type engineLoad struct {
-	Encode, Decode int
-	Available      bool
+	Encode, Decode                   int
+	Available                        bool
+	EncodeAvailable, DecodeAvailable bool
 }
 type resourceKey struct{}
 type benchmarkRecord struct {
