@@ -800,6 +800,39 @@ function ask(message){
 }
 
 let updateTimer,updateTarget='',updateBusy=false
+function channelInfo(){
+ const dev=$('updateChannel').value==='developer'
+ $('channelHint').textContent=dev?'Development builds follow main and may be unstable.':'Stable releases published on GitHub.'
+ $('buildLink').href='https://github.com/kladhest-se/BrokkrMedia/'+(dev?'commits/main/':'releases')
+ $('buildHistory').replaceChildren()
+ $('buildResult').textContent=''
+ $('buildStatus').textContent='Check for updates to see the latest build.'
+}
+function buildTimeline(x){
+ const list=$('buildHistory')
+ const key='brokkrHistory.'+$('updateChannel').value
+ let data=x.Commit?x:null
+ try{
+  if(data)localStorage.setItem(key,JSON.stringify({Commit:x.Commit,Channel:x.Channel,Version:x.Version,History:x.History}))
+  else data=JSON.parse(localStorage.getItem(key))
+ }catch{}
+ list.replaceChildren()
+ const rows=data?.History?.slice?.(0,10)||[]
+ const developer=data?.Channel==='developer'
+ if(data?.Commit&&!rows.length)rows.push({Ref:developer?data.Commit:data.Version})
+ if(x.Installed&&!rows.some(r=>r.Ref===x.Installed||(!developer&&data.Commit===x.Installed&&r.Ref===data.Version)))rows.push({Ref:x.Installed})
+ for(const row of rows){
+  const current=row.Ref===x.Installed||(!developer&&data?.Commit===x.Installed&&row.Ref===data?.Version)
+  const li=element('li',''),title=element('b','')
+  if(current)li.className='current'
+  title.append(element('code',/^[0-9a-f]{40}$/.test(row.Ref)?row.Ref.slice(0,10):row.Ref))
+  if(row.Date)title.append(element('time',row.Date.slice(0,10)))
+  title.append(element('span',current?'Installed':developer?'Developer':'Release'))
+  li.append(title)
+  if(row.Notes)li.append(element('div',row.Notes.trim()))
+  list.append(li)
+ }
+}
 async function updateBuild(Op){
  clearTimeout(updateTimer)
  const channel=$('updateChannel'),status=$('buildStatus'),install=$('installBuild')
@@ -811,13 +844,14 @@ async function updateBuild(Op){
   const response=await fetch('/admin',{method:'POST',headers:{'Content-Type':'application/json','X-Brokkr':'1'},body:JSON.stringify({Op,Name,ID}),signal:AbortSignal.timeout(16000)})
   if(!response.ok)throw Error(await response.text())
   const x=await response.json()
-  $('installedBuild').textContent='Installed · '+(x.Installed.slice(0,10)||'Local build')
+  $('installedBuild').textContent=x.Installed.slice(0,10)||'Local build'
+  buildTimeline(x)
   $('buildResult').textContent=x.Status
   updateBusy=x.Busy
   updateTarget=x.Commit
   if(x.Busy)status.textContent='Update in progress'
-  else if(x.Commit)status.textContent=x.Version+' · '+x.Commit.slice(0,10)+(x.Installed===x.Commit?' · Already installed':'')
-  else status.textContent=''
+  else if(x.Commit)status.textContent=x.Version+' · '+x.Commit.slice(0,10)+(x.Installed===x.Commit?' · Up to date':x.Ready?' · Ready to install':'')
+  else status.textContent='Check for updates to see the latest build.'
   if(!x.Ready)status.textContent+=' Run install.sh once to enable dashboard updates.'
   install.hidden=!x.Ready||x.Busy||!x.Commit||x.Installed===x.Commit
  }catch(e){
@@ -830,9 +864,11 @@ async function updateBuild(Op){
 $('updatesTab').addEventListener('click',()=>updateBuild('updateStatus'))
 $('updateChannel').onchange=()=>{
  localStorage.setItem('brokkrChannel',$('updateChannel').value)
- updateTarget='';$('installBuild').hidden=true;$('buildStatus').textContent=''
+ updateTarget='';$('installBuild').hidden=true;channelInfo()
+ updateBuild('updateStatus')
 }
 if(localStorage.getItem('brokkrChannel')==='developer')$('updateChannel').value='developer'
+channelInfo()
 $('checkBuild').onclick=()=>updateBuild('checkUpdate')
 $('installBuild').onclick=async()=>{
  if(await confirmInDrawer('Install update',$('updateChannel').selectedOptions[0].text+' · '+updateTarget.slice(0,10),'BrokkrMedia will restart after active jobs finish. You may need to sign in again.'))updateBuild('installUpdate')

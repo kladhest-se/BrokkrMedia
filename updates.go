@@ -22,7 +22,9 @@ const updateRequest = "/var/lib/brokkrmedia-ui/update.request"
 
 var commitID = regexp.MustCompile("^[0-9a-f]{40}$")
 
+type buildNote struct{ Ref, Date, Notes string }
 type updateInfo struct {
+	History                                     []buildNote `json:",omitempty"`
 	Installed, Channel, Version, Commit, Status string
 	Ready, Busy                                 bool
 }
@@ -37,29 +39,66 @@ func installedRevision() string {
 	}
 	return ""
 }
+func githubJSON(ctx context.Context, client *http.Client, path string, dst any) error {
+	req, err := http.NewRequestWithContext(ctx, "GET", "https://api.github.com/repos/kladhest-se/BrokkrMedia/"+path, nil)
+	if err != nil {
+		return err
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return errors.New("Cannot reach GitHub")
+	}
+	defer res.Body.Close()
+	if res.StatusCode == 404 && path == "releases/latest" {
+		return errors.New("No stable release published yet")
+	}
+	if res.StatusCode != 200 {
+		return fmt.Errorf("GitHub returned %s", res.Status)
+	}
+	if json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(dst) != nil {
+		return errors.New("Invalid GitHub response")
+	}
+	return nil
+}
+
+func buildHistory(ctx context.Context, client *http.Client, build updateInfo) []buildNote {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	var notes []buildNote
+	if build.Channel == "developer" {
+		var rows []struct {
+			SHA    string
+			Commit struct {
+				Message   string
+				Committer struct{ Date string }
+			}
+		}
+		if githubJSON(ctx, client, "commits?per_page=10&sha="+build.Commit, &rows) == nil {
+			for _, r := range rows {
+				if commitID.MatchString(r.SHA) {
+					notes = append(notes, buildNote{r.SHA, r.Commit.Committer.Date, r.Commit.Message})
+				}
+			}
+		}
+	} else {
+		var rows []struct {
+			Tag               string `json:"tag_name"`
+			Date              string `json:"published_at"`
+			Body              string
+			Draft, Prerelease bool
+		}
+		if githubJSON(ctx, client, "releases?per_page=10", &rows) == nil {
+			for _, r := range rows {
+				if !r.Draft && !r.Prerelease && r.Tag != "" {
+					notes = append(notes, buildNote{r.Tag, r.Date, r.Body})
+				}
+			}
+		}
+	}
+	return notes
+}
 func latestBuild(ctx context.Context, client *http.Client, channel string) (updateInfo, error) {
 	x := updateInfo{Channel: channel}
-	get := func(path string, dst any) error {
-		req, err := http.NewRequestWithContext(ctx, "GET", "https://api.github.com/repos/kladhest-se/BrokkrMedia/"+path, nil)
-		if err != nil {
-			return err
-		}
-		res, err := client.Do(req)
-		if err != nil {
-			return errors.New("Cannot reach GitHub")
-		}
-		defer res.Body.Close()
-		if res.StatusCode == 404 && path == "releases/latest" {
-			return errors.New("No stable release published yet")
-		}
-		if res.StatusCode != 200 {
-			return fmt.Errorf("GitHub returned %s", res.Status)
-		}
-		if json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(dst) != nil {
-			return errors.New("Invalid GitHub response")
-		}
-		return nil
-	}
 	ref := "main"
 	switch channel {
 	case "release":
@@ -67,7 +106,7 @@ func latestBuild(ctx context.Context, client *http.Client, channel string) (upda
 			Tag               string `json:"tag_name"`
 			Draft, Prerelease bool
 		}
-		if err := get("releases/latest", &r); err != nil {
+		if err := githubJSON(ctx, client, "releases/latest", &r); err != nil {
 			return x, err
 		}
 		if r.Tag == "" || r.Draft || r.Prerelease {
@@ -81,7 +120,7 @@ func latestBuild(ctx context.Context, client *http.Client, channel string) (upda
 		return x, errors.New("Unknown update channel")
 	}
 	var c struct{ SHA string }
-	if err := get("commits/"+url.PathEscape(ref), &c); err != nil {
+	if err := githubJSON(ctx, client, "commits/"+url.PathEscape(ref), &c); err != nil {
 		return x, err
 	}
 	if !commitID.MatchString(c.SHA) {
@@ -130,6 +169,9 @@ func updateAPI(w http.ResponseWriter, r *http.Request, op, channel, sha string) 
 			return
 		}
 		x.Channel, x.Commit, x.Version = channel, build.Commit, build.Version
+		if op == "checkUpdate" {
+			x.History = buildHistory(ctx, http.DefaultClient, build)
+		}
 		if op == "installUpdate" {
 			if !x.Ready || x.Busy || sha != x.Commit || sha == x.Installed || queueUpdate(updateRequest, channel, sha) != nil {
 				http.Error(w, "Update unavailable or changed. Check again.", 409)

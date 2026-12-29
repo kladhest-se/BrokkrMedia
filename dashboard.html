@@ -68,10 +68,14 @@
 <button role="tab" id="updatesTab" tabindex="-1" aria-selected="false" aria-controls="updatesPanel">Updates</button>
 </div>
 <div role="tabpanel" id="updatesPanel" aria-labelledby="updatesTab" hidden>
-<article><b>BrokkrMedia</b><span id="installedBuild"></span>
-<div class="updateTools"><label>GitHub channel<select id="updateChannel"><option value="release">Release</option><option value="developer">Developer · main</option></select></label>
-<button id="checkBuild">Check for updates</button><button class="primary" id="installBuild" hidden>Install update</button></div>
+<article class="buildSummary">
+<div class="buildBar"><div><small>Installed application</small><h3>BrokkrMedia <code id="installedBuild"></code></h3></div>
+<label>Update channel<select id="updateChannel"><option value="release">Release</option><option value="developer">Developer · main</option></select></label></div>
+<p id="channelHint"></p>
+<div class="updateTools"><button id="checkBuild">Check for updates</button><button class="primary" id="installBuild" hidden>Install update</button>
+<a id="buildLink" target="_blank" rel="noopener noreferrer">View on GitHub ↗</a></div>
 <p role="status" id="buildStatus"></p><span id="buildResult"></span></article>
+<ol id="buildHistory" aria-label="Build history"></ol>
 </div>
 <div role="tabpanel" id="generalPanel" aria-labelledby="generalTab">
 <article class="row"><div><b>Data directory</b><span id="storageSummary"></span></div><button data-edit="storageForm" aria-label="Edit data directory">Edit</button></article>

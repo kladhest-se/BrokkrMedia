@@ -68,3 +68,27 @@ func TestUpdateAccess(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildHistory(t *testing.T) {
+	sha := strings.Repeat("a", 40)
+	for _, channel := range []string{"developer", "release"} {
+		client := &http.Client{Transport: updateTransport(func(r *http.Request) (*http.Response, error) {
+			body := `[{"tag_name":"v3","draft":true},{"tag_name":"v2","prerelease":true},{"tag_name":"v1","body":"notes"}]`
+			if channel == "developer" {
+				if r.URL.Query().Get("sha") != sha {
+					t.Fatal(r.URL)
+				}
+				body = `[{"sha":"` + sha + `","commit":{"message":"notes","committer":{"date":"2026-01-01"}}}]`
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})}
+		rows := buildHistory(context.Background(), client, updateInfo{Channel: channel, Commit: sha})
+		if len(rows) != 1 || rows[0].Notes != "notes" {
+			t.Fatal(rows)
+		}
+	}
+	client := &http.Client{Transport: updateTransport(func(*http.Request) (*http.Response, error) { return nil, io.EOF })}
+	if len(buildHistory(context.Background(), client, updateInfo{Channel: "release"})) != 0 {
+		t.Fatal("unexpected history")
+	}
+}

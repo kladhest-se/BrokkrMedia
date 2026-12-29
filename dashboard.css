@@ -31,7 +31,7 @@ nav{flex-wrap:wrap}
 .subtabs{display:flex;gap:6px;margin-bottom:22px;border-bottom:1px solid var(--edge)}
 .subtabs button{background:transparent;color:var(--muted);border:0;border-bottom:3px solid transparent;border-radius:0;padding:12px}
 .subtabs [aria-selected=true]{color:var(--cyan);border-color:var(--cyan)}
-#settings article button{color:var(--cyan)}
+#settings article button:not(.primary){color:var(--cyan)}
 #settingsStatus{color:var(--cyan)}
 :is(#drawer,.actionDrawer){margin:0 0 0 auto;inset:0;width:min(520px,100%);height:100%;max-width:100%;max-height:100%;padding:0;border:0;border-left:1px solid var(--edge);background:#192533;color:inherit;box-shadow:-10px 0 36px #0003}
 :is(#drawer,.actionDrawer)[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
@@ -139,7 +139,7 @@ dialog.confirmAction{position:fixed;inset:0;margin:auto;background:#192532;color
 #waiting article+article,#pending article+article{margin-top:-1px}
 :is(#waiting,#pending) article:not(:last-child){border-bottom-left-radius:0;border-bottom-right-radius:0}
 :is(#waiting,#pending) article+article{border-top-left-radius:0;border-top-right-radius:0}
-.updateTools{margin:18px 0;align-items:end}
+
 #buildResult{overflow-wrap:anywhere}
 @media(max-width:640px){.jobCard{flex-direction:column;align-items:stretch}.jobActions{justify-content:flex-end}}
 
@@ -147,12 +147,26 @@ dialog.confirmAction{position:fixed;inset:0;margin:auto;background:#192532;color
 .actionDrawer footer{flex-wrap:wrap}
 .actionDrawer .drawerBody p:first-child{margin-top:0}
 
-#updatesPanel article{max-width:920px;margin:18px auto;padding:20px}
-#installedBuild{font:14px ui-monospace,monospace;overflow-wrap:anywhere}
-#updatesPanel .updateTools{border-top:1px solid var(--edge);padding-top:16px;gap:12px}
-#updatesPanel label{flex:1;min-width:min(210px,100%)}
-#buildStatus{font-size:14px;margin-bottom:6px}
-#buildResult{overflow-wrap:anywhere}
+#updatesPanel{max-width:920px;margin:18px auto;overflow-wrap:anywhere}
+#updatesPanel .buildSummary{padding:18px 20px;background:#162432}
+#updatesPanel .buildBar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;border-bottom:1px solid var(--edge);padding-bottom:14px}
+#updatesPanel h3{margin:6px 0;font-size:21px}
+#updatesPanel small,#buildHistory time{color:var(--muted)}
+#updatesPanel label{display:grid;gap:6px;min-width:min(210px,100%);max-width:100%}
+#updateChannel{padding:6px 10px;min-height:38px}
+#updatesPanel .updateTools{gap:12px}
+#updatesPanel :is(p,a,span,time){font-size:13px}
+#updatesPanel :is(a,#buildStatus){color:var(--cyan)}
+#buildStatus{margin-bottom:0}
+#buildResult:empty{display:none}
+#buildHistory{list-style:none;padding:0;margin:20px 4px}
+#buildHistory li{position:relative;padding:14px 0 14px 18px;border-left:2px solid var(--edge);font-size:14px}
+#buildHistory li:before{content:'';position:absolute;left:-5px;top:21px;width:8px;height:8px;border-radius:50%;background:var(--muted)}
+#buildHistory li.current:before{background:var(--cyan)}
+#buildHistory b{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:5px}
+#buildHistory span{background:var(--edge);padding:2px 9px;border-radius:20px;font-size:12px}
+#buildHistory .current span{background:#63dfe323;color:var(--cyan)}
+#buildHistory div{white-space:pre-line}
 #hostMeters small,.encodingInfo small{display:block;color:#aabed0;margin-top:6px;line-height:1.4}
 #hostMeters small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #hostMeters>div{min-width:0}
