@@ -70,6 +70,7 @@ func verifyDecode(ctx context.Context, f *os.File, duration float64, send func(r
 	if err != nil || cmd.Start() != nil {
 		return errors.New("Cannot start FFmpeg verification")
 	}
+	defer manageProcess(ctx, cmd.Process.Pid, nil)()
 	stats := encodeStats{Duration: duration}
 	scanner := bufio.NewScanner(pipe)
 	frames := false
@@ -80,7 +81,8 @@ func verifyDecode(ctx context.Context, f *os.File, duration float64, send func(r
 			frames = n > 0
 		}
 		if stats.read(line) && send != nil {
-			send(result{State: "Encoding", Percent: 99, Detail: fmt.Sprintf("Verifying video and audio · %.0f%%", 100*stats.Position/duration)})
+			snapshot := stats
+			send(result{Progress: &snapshot, State: "Encoding", Percent: 99, Detail: fmt.Sprintf("Verifying video and audio · %.0f%%", 100*stats.Position/duration)})
 		}
 	}
 	if scanner.Err() != nil {

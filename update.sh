@@ -28,6 +28,18 @@ update_server() {
     as_root git pull --ff-only
     echo 'Building BrokkrMedia…'
     as_root env GOTOOLCHAIN=auto CGO_ENABLED=0 go build -trimpath -o brokkrmedia .
+    state=/var/lib/brokkrmedia-ui
+    if as_root systemctl is-active --quiet brokkrmedia && as_root test -f "$state/drain-supported"; then
+        echo 'Waiting for running jobs to finish…'
+        trap 'as_root rm -f "$state/drain" "$state/idle"' EXIT
+        as_root rm -f "$state/idle"
+        as_root runuser -u brokkrmedia -- touch "$state/drain"
+        until as_root test -f "$state/idle"; do
+            as_root systemctl is-active --quiet brokkrmedia || startup_failed
+            as_root runuser -u brokkrmedia -- touch "$state/drain"
+            sleep 2
+        done
+    fi
     echo 'Installing BrokkrMedia…'
     as_root ./install.sh
     echo 'Restarting BrokkrMedia…'

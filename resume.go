@@ -20,6 +20,7 @@ type attemptStore struct {
 type conversionAttempt struct {
 	id      string
 	folder  string
+	path    string
 	discard bool
 	cancel  context.CancelFunc
 	latest  result
@@ -58,6 +59,7 @@ func (s *attemptStore) control(out http.ResponseWriter, k attemptKey, action str
 		if a.file != nil {
 			a.file.Close()
 		}
+		removeCheckpoint(a.path)
 		delete(s.jobs, k)
 	default:
 	}
@@ -125,6 +127,9 @@ func (s *attemptStore) finish(key attemptKey, a *conversionAttempt) {
 	}
 	if a.file != nil {
 		a.file.Close()
+	}
+	if a.discard || a.latest.State == "Cancelled" {
+		removeCheckpoint(a.path)
 	}
 	// A dashboard cancellation must also reach a disconnected client.
 	if a.discard || a.latest.State != "Cancelled" {

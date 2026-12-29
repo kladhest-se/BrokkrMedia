@@ -25,7 +25,7 @@
 <footer><button id="cancelKey">Cancel</button><button class="primary" form="clientForm" id="saveClient">Create client</button></footer>
 </dialog>
 <nav><button data-page="overview" class="selected">Overview</button><button data-page="jobs">Jobs</button><button data-page="history">History</button><button data-page="logs">Logs</button><button data-page="clients">Clients</button><button data-page="worker">Worker</button><button data-page="settings">Settings</button></nav>
-<p class="danger" id="openWarning" hidden>Dashboard sign-in is off. Anyone with network access can manage jobs and issue and reveal client API keys.</p><p id="notice" role="alert"></p>
+<p class="danger" id="openWarning" hidden>Sign-in off · Network users can manage jobs and reveal keys.</p><p id="notice" role="alert"></p>
 <section id="overview">
 <div class="row"><h1>Conversion queue</h1><button id="pause"></button></div>
 <div class="stats"><article><small>WORKER</small><strong id="state"></strong></article><article><small>WAITING</small><strong id="count"></strong></article><article><small>PAIRED CLIENTS</small><strong id="paired"></strong></article></div>
@@ -47,9 +47,9 @@
 <h2>All time</h2><div class="stats"><article><small>JOBS RECORDED</small><strong id="total"></strong></article><article><small>SENT</small><strong id="sent"></strong><span id="bytes"></span></article><article><small>FAILED</small><strong id="failed"></strong></article></div>
 </section>
 <section hidden id="logs"><h1>Logs</h1>
-<div class="logFilters"><label>Severity<select id="severity"><option value="">All levels</option><option>INFO</option><option>WARN</option><option>ERROR</option></select></label>
+<div class="logFilters"><label>Search<input type="search" id="logSearch"></label><label>Severity<select id="severity"><option value="">All levels</option><option>INFO</option><option>WARN</option><option>ERROR</option></select></label>
 <label>Client<select id="logClient"><option value="">All clients</option></select></label></div>
-<p>Latest 250 events since startup, newest first. Times use your browser’s time zone.</p>
+<p>Latest 250 events, newest first. Times use your browser’s time zone.</p>
 <div id="events"></div></section>
 <section hidden id="clients"><h1>Clients</h1><div id="apps"></div></section>
 <section hidden id="worker"><h1>Worker</h1><article id="system"></article><h2>Performance test</h2>
@@ -72,7 +72,7 @@
 <article class="row"><div><b>YouTube benchmark delay</b><span id="delaySummary"></span></div><button data-edit="ytTiming" aria-label="Edit YouTube benchmark delay">Edit</button></article>
 </div>
 <div role="tabpanel" hidden id="workersPanel" aria-labelledby="workersTab">
-<article class="row"><div><b>Transcoding device</b><span id="gpuSummary"></span></div><button data-edit="deviceForm" aria-label="Edit transcoding device">Edit</button></article>
+<article class="row"><div><b>Transcoding device</b><span id="gpuSummary"></span><span id="workerBuild"></span><a href="https://github.com/kladhest-se/BrokkrMedia/commits/main/" target="_blank" rel="noopener">View updates</a><details><summary>Benchmark history</summary><div id="benchHistory"></div></details></div><button data-edit="deviceForm" aria-label="Edit transcoding device">Edit</button></article>
 
 <article class="row"><div><b>Parallel jobs</b><span id="limitSummary"></span></div><button data-edit="limits" aria-label="Edit parallel jobs">Edit</button></article>
 <article class="row"><div><b>Conversion hours</b><span id="hoursSummary"></span></div><button data-edit="schedule" aria-label="Edit conversion hours">Edit</button></article>
@@ -111,7 +111,11 @@
 <div id="workerPreview"><b>Worker directory</b><div id="workerPath"></div><p>BrokkrMedia creates this folder automatically. In PlayArr and PodArr, enter the local share root. Test and save discovers this UUID automatically.</p></div>
 <p>Choose an existing directory writable by BrokkrMedia. All clients share the incoming folder. Each client has its own finished folder.</p><p>Save while the queue is empty. Existing files stay in the previous directory.</p></form>
 <form id="ytTiming" hidden><label>Wait between YouTube downloads (seconds)<input id="ytDelay" type="number" min="0" max="3600" required></label><p>Choose 0–3600 seconds. Set 0 to disable the delay. This only applies to repeated YouTube benchmarks.</p></form>
-<form id="limits" hidden><label>Maximum active jobs<select id="parallel"></select></label><p>Jobs share GPU, CPU and storage bandwidth. Lowering the limit lets active jobs finish.</p></form>
+<form id="limits" hidden><label>Maximum active jobs<select id="parallel"></select></label><label>Jobs per client (0 for unlimited)<input id="clientSlots" type="number" min="0" max="8" required></label>
+<label>CPU threads per process (0 for all, Linux)<input id="cores" type="number" min="0" max="1024" required></label>
+<label><input id="protectPlex" type="checkbox"> Reduce CPU use during Plex transcoding</label>
+<label><input id="hardwareDecode" type="checkbox"> Try hardware decoding</label>
+<label><input id="maintenance" type="checkbox"> Maintenance · finish active jobs only</label></form>
 <form id="schedule" hidden><label>Start<select id="from"></select></label><label>End<select id="until"></select></label><p>Times use the worker’s clock. Equal hours allow conversions all day. Scans can run at any hour.</p></form>
 <form id="access" hidden><label>Dashboard sign-in<select id="authMode"><option value="required">Required</option><option value="open">Disabled</option></select></label>
 <p id="accessHelp">Use the admin account to sign in.</p>

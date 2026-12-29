@@ -61,6 +61,10 @@ function jobMetrics(info,j){
  if(j.Started)stat(j.Finished?'Elapsed time':'Elapsed',clockSpan((j.Finished||serverTime)-j.Started))
  if(s){
   stat('Video encoder',s.Encoder+(s.Fallback?' · CPU fallback':''))
+  if(s.Engines?.Available){
+   stat('GPU encode',s.Engines.Encode+'%')
+   stat('GPU decode',s.Engines.Decode+'%')
+  }
   stat('Video time',clockSpan(s.Position)+' / '+clockSpan(s.Duration))
   if(s.FPS>0)stat('Frame rate',s.FPS.toFixed(1)+' fps')
   if(s.Speed>0){
@@ -94,7 +98,7 @@ function jobs(target,items,empty,history=false){
   function button(label,op){
    const b=element('button',label)
    if(op==='cancel')b.className='danger'
-   b.onclick=()=>{if(op!=='cancel'||confirm('Cancel '+j.File+'? Retry from the client if needed.'))send(op,{ID:j.ID})}
+   b.onclick=async()=>{if(op!=='cancel'||await ask('Cancel '+j.File+'? Retry from the client if needed.'))send(op,{ID:j.ID})}
    row.append(b)
   }
   if(!history&&['Checking','Encoding','Waiting'].includes(j.State)){
@@ -107,7 +111,8 @@ function jobs(target,items,empty,history=false){
 let recentEvents=[],eventSnapshot=''
 function showEvents(){
  const level=$('severity').value,client=$('logClient').value
- const rows=recentEvents.filter(e=>(!level||level===e.Level)&&(!client||client===e.Client))
+ const query=$('logSearch').value.toLowerCase().trim()
+ const rows=recentEvents.filter(e=>[e.Message,e.Job,e.Client,e.Name,e.IP].join(' ').toLowerCase().includes(query)&&(!level||level===e.Level)&&(!client||client===e.Client))
  const snapshot=JSON.stringify(rows)
  if(snapshot===eventSnapshot)return
  eventSnapshot=snapshot
@@ -119,6 +124,7 @@ function showEvents(){
  }))
  if(!rows.length)$('events').append(line(recentEvents.length?'No matching events':'No events yet',''))
 }
+$('logSearch').oninput=showEvents
 $('severity').onchange=$('logClient').onchange=showEvents
 function render(x){
  jobClients=x.Clients;serverTime=x.ServerTime
@@ -149,6 +155,9 @@ function render(x){
  $('storageSummary').textContent=settings.base||'Individual paths'
  settings.cards=x.Cards||[]
  $('gpuSummary').textContent=(x.Selected||'Server default')+(q.Accelerator==='cpu'?' · '+(q.CPUPreset||'veryfast'):'')
+ $('workerBuild').textContent=[x.Version,x.Free&&fileSize(x.Free)+' free'].filter(Boolean).join(' · ')
+ $('benchHistory').replaceChildren(...(q.Benchmarks||[]).map(b=>element('p',[new Date(b.At*1000).toLocaleString(),b.Device,b.Stage,...(b.Results||[])].join(' · '))))
+ if(q.Limits?.Maintenance)$('state').textContent='Maintenance'
  $('delaySummary').textContent=(q.YouTubeDelay??120)+' seconds'
  $('limitSummary').textContent=q.Parallel===1?'1 job at a time':q.Parallel+' jobs at a time'
  const hour=h=>String(h).padStart(2,'0')+':00'
@@ -234,7 +243,7 @@ function renderClients(apps,certificate){
   card.className='clientCard'
   const expiry=a.Expires?new Date(a.Expires*1000).toLocaleDateString():''
   card.append(element('b',a.Name),element('span',a.Expired?'Expired · '+expiry:expiry?'Expires · '+expiry:'No expiration'),element('span',accessLabels[a.Access]))
-  card.append(element('span','Last connected · '+(a.LastConnected?new Date(a.LastConnected*1000).toLocaleString():'No activity since startup')))
+  card.append(element('span',(a.Version?a.Version+' · ':'')+'Last connected · '+(a.LastConnected?new Date(a.LastConnected*1000).toLocaleString():'No activity since startup')))
   card.onclick=()=>editClient(id,a,certificate)
   cards.push(card)
  }
@@ -286,8 +295,8 @@ function editClient(id,a,certificate){
   if(Expires&&Expires<=Date.now()/1000){$('clientError').textContent='Select a future expiry date or clear it.';return}
   clientAction(editing?'editClient':'createClient',{Name:name.value.trim(),Access:access.value,Expires,Secret:draftSecret})
  }
- $('rotateKey').onclick=()=>{if(confirm('Replace the current key immediately? Unsaved edits will be discarded.'))clientAction('rotateClient')}
- $('removeKey').onclick=()=>{if(confirm('Remove this client and revoke its key? Media folders will stay in place.'))clientAction('revokeClient')}
+ $('rotateKey').onclick=async()=>{if(await ask('Replace the current key immediately? Unsaved edits will be discarded.'))clientAction('rotateClient')}
+ $('removeKey').onclick=async()=>{if(await ask('Remove this client and revoke its key? Media folders will stay in place.'))clientAction('revokeClient')}
  clientPanel.showModal()
  clientPanel.querySelector('.clientBody').scrollTop=0
  name.focus()
@@ -459,6 +468,12 @@ document.querySelectorAll('[data-edit]').forEach(button=>button.onclick=()=>{
  previewWorker()
  $('ytDelay').value=settings.YouTubeDelay??120
  $('parallel').value=settings.Parallel||1
+ const l=settings.Limits||{}
+ $('cores').value=l.Cores||0
+ $('clientSlots').value=l.ClientSlots||0
+ $('maintenance').checked=!!l.Maintenance
+ $('protectPlex').checked=!!l.ProtectPlex
+ $('hardwareDecode').checked=!!l.HardwareDecode
  $('from').value=settings.From
  $('until').value=settings.Until
  $('authMode').value=openAccess?'open':'required'
@@ -545,7 +560,7 @@ $('storageForm').onsubmit=e=>{e.preventDefault();saveSetting('storage',{Path:$('
 $('schedule').onsubmit=e=>{e.preventDefault();saveSetting('schedule',{From:+$('from').value,Until:+$('until').value})}
 $('deviceForm').onsubmit=e=>{e.preventDefault();saveSetting('accelerator',{ID:$('gpuChoice').value,CPUPreset:$('cpuPreset').value})}
 $('ytTiming').onsubmit=e=>{e.preventDefault();saveSetting('youtubeDelay',{YouTubeDelay:+$('ytDelay').value})}
- $('limits').onsubmit=e=>{e.preventDefault();saveSetting('parallel',{Parallel:+$('parallel').value})}
+ $('limits').onsubmit=e=>{e.preventDefault();saveSetting('parallel',{Parallel:+$('parallel').value,Limits:{Cores:+$('cores').value,ClientSlots:+$('clientSlots').value,ProtectPlex:$('protectPlex').checked,HardwareDecode:$('hardwareDecode').checked,Maintenance:$('maintenance').checked}})}
 $('changePassword').onsubmit=e=>{
  e.preventDefault()
  const NewPassword=$('newPassword').value
@@ -562,8 +577,8 @@ $('older').onclick=()=>{if(!busy){offset+=100;send('status')}}
 $('newer').onclick=()=>{if(!busy){offset=Math.max(0,offset-100);send('status')}}
 $('logout').onclick=()=>send('logout')
 for(const button of document.querySelectorAll('[data-clear-waiting]')){
- button.onclick=()=>{
-  if(confirm('Clear all waiting scans and conversions for every client, including hidden results? Running jobs will continue. Media files and job history will be kept.'))send('clearWaiting')
+ button.onclick=async()=>{
+  if(await ask('Clear all waiting scans and conversions for every client, including hidden results? Running jobs will continue. Media files and job history will be kept.'))send('clearWaiting')
  }
 }
 $('pause').onclick=()=>send(paused?'resume':'pause')
@@ -685,4 +700,18 @@ function renderTestStats({Live:s,Running}) {
  stat('Encoding time',s.Elapsed.toFixed(1)+' s · '+speed.toFixed(2)+'×')
  stat('Output',s.MiB.toFixed(2)+' MiB')
  box.append(title,bar('Encoding progress',percent),grid)
+}
+
+function ask(message){
+ return new Promise(resolve=>{
+  const d=element('dialog',''),cancel=element('button','Cancel'),ok=element('button','Confirm')
+  d.className='confirmAction'
+  cancel.autofocus=true
+  cancel.onclick=()=>d.close()
+  ok.onclick=()=>d.close('yes')
+  d.onclose=()=>{d.remove();resolve(d.returnValue==='yes')}
+  d.append(element('p',message),cancel,ok)
+  document.body.append(d)
+  d.showModal()
+ })
 }

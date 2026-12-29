@@ -49,6 +49,7 @@ type Worker struct {
 	cards []accelerator
 }
 type request struct {
+	title          string
 	attempt        *conversionAttempt
 	Version        int         `json:",omitempty"`
 	Output         *outputSpec `json:",omitempty"`
@@ -61,6 +62,7 @@ type request struct {
 	Size, Modified int64
 }
 type result struct {
+	Progress        *encodeStats `json:",omitempty"`
 	Media           *sourceMedia `json:",omitempty"`
 	metrics         *encodeStats
 	JobID           string `json:",omitempty"`
@@ -158,6 +160,8 @@ func main() {
 	}
 	w.discover()
 	w.loadDashboard()
+	w.sweep()
+	go w.drainMonitor()
 	go w.monitorUsage()
 	w.keys = map[string][32]byte{}
 	for app := range w.Roots {
@@ -220,7 +224,8 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		return
 	}
 	events := &jobEvents{log: &w.events, base: event{Client: app, Name: profile.Name, IP: peer(r)}}
-	if w.events.connected(app) || v2 || r.URL.Path == "/v1/job" {
+	w.events.setVersion(app, r.Header.Get("X-Arr-Version"))
+	if w.events.connected(app) {
 		events.write("INFO", "Client authenticated")
 	}
 	if r.URL.Path == "/v1/jobs/attempt" && r.Method == "POST" {
@@ -228,7 +233,24 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 			http.Error(out, "Denied", 403)
 			return
 		}
-		w.attempts.control(out, attemptKey{app, r.Header.Get("X-Brokkr-Attempt")}, r.Header.Get("X-Brokkr-Action"))
+		k := attemptKey{app, r.Header.Get("X-Brokkr-Attempt")}
+		action := r.Header.Get("X-Brokkr-Action")
+		if action == "ack" || action == "cancel" {
+			w.attempts.Lock()
+			if w.attempts.jobs[k] == nil {
+				path := w.checkpoint(k)
+				if action == "cancel" {
+					x := readReceipt(path)
+					if x.Shared && strings.HasPrefix(x.Ready.File, "brokkr-") && filepath.Base(x.Ready.File) == x.Ready.File {
+						a := conversionAttempt{folder: w.outputFolder(app, profile), latest: x.Ready}
+						a.removeShared()
+					}
+				}
+				removeCheckpoint(path)
+			}
+			w.attempts.Unlock()
+		}
+		w.attempts.control(out, k, action)
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/v1/jobs/") {
@@ -282,6 +304,9 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	var id string
 	send := func(x result) {
 		x.JobID = id
+		if x.metrics != nil {
+			x.Progress = x.metrics
+		}
 		switch x.State {
 		case "Connected":
 			events.write("INFO", "Connection test successful")
@@ -302,6 +327,9 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		}
 		if x.State == "Ready" {
 			x.Percent = 100
+			if q.attempt != nil && q.attempt.saveReceipt(x) != nil {
+				events.write("WARN", "Unable to persist delivery receipt")
+			}
 		}
 		if current != nil {
 			w.ui.progress(current, x)
@@ -327,6 +355,7 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		}
 		http.NewResponseController(out).Flush()
 	}
+	q.title = r.Header.Get("X-Arr-Title")
 	q.destination = w.outputFolder(app, profile)
 	if q.Shared {
 		if !filepath.IsAbs(q.destination) {
@@ -359,6 +388,11 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	if resumable {
 		out.Header().Set("X-Brokkr-Job-ID", id)
 		w.attempts.Lock()
+		if w.attempts.jobs[key] == nil && !w.attempts.restore(key, w.checkpoint(key), id, q.destination) {
+			w.attempts.Unlock()
+			http.Error(out, "Saved attempt does not match job", 409)
+			return
+		}
 		if a := w.attempts.jobs[key]; a != nil {
 			w.attempts.Unlock()
 			if a.id != id {
@@ -390,7 +424,7 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 			if w.attempts.jobs == nil {
 				w.attempts.jobs = make(map[attemptKey]*conversionAttempt)
 			}
-			a := &conversionAttempt{id: id, folder: q.destination, cancel: cancel, done: make(chan struct{}), latest: result{JobID: id, State: "Encoding", Detail: "Preparing conversion"}}
+			a := &conversionAttempt{id: id, path: w.checkpoint(key), folder: q.destination, cancel: cancel, done: make(chan struct{}), latest: result{JobID: id, State: "Encoding", Detail: "Preparing conversion"}}
 			w.attempts.jobs[key] = a
 			q.attempt = a
 			defer func() {

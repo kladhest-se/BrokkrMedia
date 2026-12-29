@@ -53,6 +53,9 @@ func (w *Worker) runBenchmark(ctx context.Context, base, path string, youtube bo
 		}
 		d.Bench.Running = false
 		d.cancelBench = nil
+		d.Benchmarks = append([]benchmarkRecord{{target.Label, d.Bench.Stage, time.Now().Unix(), d.Bench.Results}}, d.Benchmarks...)
+		d.Benchmarks = d.Benchmarks[:min(len(d.Benchmarks), 20)]
+		d.persist()
 		d.Unlock()
 	}()
 	run := func(label string, f *os.File, args []string, seconds float64) {

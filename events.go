@@ -1,12 +1,19 @@
 package main
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
+	"runtime/debug"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 type event struct {
@@ -16,8 +23,10 @@ type event struct {
 
 type eventLog struct {
 	sync.Mutex
-	recent []event
-	last   map[string]int64
+	recent   []event
+	path     string
+	versions map[string]string
+	last     map[string]int64
 }
 
 // Only use authenticated profile data and server-defined messages. Never log
@@ -63,6 +72,11 @@ func (l *eventLog) record(e event) {
 		l.recent = l.recent[1:]
 	}
 	l.recent = append(l.recent, e)
+	if l.path != "" {
+		if data, err := json.Marshal(l.recent); err == nil {
+			save(l.path, data)
+		}
+	}
 	l.Unlock()
 	log.Printf("%s %s client=%q id=%q ip=%s job=%s", e.Level, e.Message, e.Name, e.Client, e.IP, e.Job)
 }
@@ -88,4 +102,47 @@ func (j *jobEvents) encoding(args []string) {
 		}
 	}
 	j.write("INFO", "Transcoding started")
+}
+
+func (l *eventLog) load(dir string) {
+	l.path = filepath.Join(dir, "recent-events.json")
+	data, _ := os.ReadFile(l.path)
+	if json.Unmarshal(data, &l.recent) != nil {
+		l.recent = nil
+	}
+	if len(l.recent) > 250 {
+		l.recent = l.recent[len(l.recent)-250:]
+	}
+}
+func (l *eventLog) setVersion(id, v string) {
+	if len(v) > 32 || v == "" {
+		return
+	}
+	l.Lock()
+	defer l.Unlock()
+	if l.versions == nil {
+		l.versions = make(map[string]string)
+	}
+	l.versions[id] = v
+}
+func (l *eventLog) version(id string) string {
+	l.Lock()
+	defer l.Unlock()
+	return l.versions[id]
+}
+func (q request) displayName() string {
+	if b, err := base64.RawURLEncoding.DecodeString(q.title); err == nil && len(b) > 0 && len(b) <= 1024 && utf8.Valid(b) && !strings.ContainsAny(string(b), "\x00\r\n") {
+		return string(b)
+	}
+	return filepath.Base(q.Path)
+}
+func buildVersion() string {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, kv := range info.Settings {
+			if kv.Key == "vcs.revision" && len(kv.Value) >= 8 {
+				return kv.Value[:8]
+			}
+		}
+	}
+	return "local build"
 }

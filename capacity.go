@@ -41,7 +41,7 @@ func (w *Worker) capacity(out http.ResponseWriter, r *http.Request, app string, 
 	allowed := op == "scan" || w.allowed()
 	d := &w.ui
 	d.Lock()
-	c := capacity{Parallel: max(1, d.Parallel), Running: len(d.Running), Paused: d.Paused, Benchmarking: d.Bench.Running, Allowed: allowed}
+	c := capacity{Parallel: max(1, d.Parallel), Running: len(d.Running), Paused: d.Paused || d.Limits.Maintenance || draining() || d.atLimit(app), Benchmarking: d.Bench.Running, Allowed: allowed}
 	now := time.Now().Unix()
 	for _, j := range d.Queue {
 		if j.State != "Cancelled" && now-j.Seen <= 90 && (op != "scan" || j.Detail != "Outside conversion hours") {

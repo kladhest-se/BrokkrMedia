@@ -36,6 +36,8 @@ type entry struct {
 	Seen, Started, Finished, Size, Output int64
 }
 type ledger struct {
+	Limits     limits
+	Benchmarks []benchmarkRecord
 	// Job keys include the authenticated client. Keep a one-shot reply across restarts.
 	CancelReplies  map[string]int64 `json:",omitempty"`
 	Permissions    permissions
@@ -82,6 +84,7 @@ func (w *Worker) loadDashboard() {
 	if dir := os.Getenv("BROKKR_STATE"); dir != "" {
 		check(d.loadPassword(dir))
 		check(d.openState(dir))
+		w.events.load(dir)
 		if d.Active != nil {
 			d.Active.State = "Interrupted"
 			d.record(*d.Active)
@@ -187,7 +190,7 @@ func (d *dashboard) beginLocked(app string, q request, stop context.CancelFunc, 
 		if len(d.Queue) >= 256 {
 			return nil, result{State: "Waiting", Detail: "Queue full"}
 		}
-		d.Queue = append(d.Queue, entry{ID: key, Client: app, File: filepath.Base(q.Path), Op: q.Op, Size: q.Size, State: "Waiting"})
+		d.Queue = append(d.Queue, entry{ID: key, Client: app, File: q.displayName(), Op: q.Op, Size: q.Size, State: "Waiting"})
 	}
 	j := d.Queue[i]
 	j.Seen = now
@@ -199,6 +202,10 @@ func (d *dashboard) beginLocked(app string, q request, stop context.CancelFunc, 
 	}
 	reason := ""
 	switch {
+	case d.Limits.Maintenance || draining():
+		reason = "Maintenance"
+	case d.atLimit(app):
+		reason = "Client concurrency limit"
 	case d.Paused:
 		reason = "Paused by administrator"
 	case !allowed:
@@ -209,7 +216,7 @@ func (d *dashboard) beginLocked(app string, q request, stop context.CancelFunc, 
 		reason = "Worker busy"
 	default:
 		for _, prior := range d.Queue[:i] {
-			if prior.State != "Cancelled" && prior.Detail != "Outside conversion hours" && now-prior.Seen < 25 {
+			if !d.atLimit(prior.Client) && prior.State != "Cancelled" && prior.Detail != "Outside conversion hours" && now-prior.Seen < 25 {
 				reason = "Queued"
 				break
 			}
@@ -373,6 +380,7 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		Expires                                                                                           *int64
 		Secret                                                                                            string
 		IncludeLogs                                                                                       bool
+		Limits                                                                                            limits
 		CPUPreset                                                                                         string
 		Op, ID, Name, Access, Username, Password, NewPassword, Digest, Root, Path, Filter, Search, Period string
 		YouTube                                                                                           bool
@@ -626,15 +634,22 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 			http.Error(out, "Choose 1 to 8 jobs.", 400)
 			return
 		}
+		if input.Limits.Cores < 0 || input.Limits.Cores > 1024 || input.Limits.ClientSlots < 0 || input.Limits.ClientSlots > 8 {
+			http.Error(out, "Invalid resource limit", 400)
+			return
+		}
+		oldLimits := d.Limits
+		d.Limits = input.Limits
 		previous := d.Parallel
 		d.Parallel = input.Parallel
 		if err := d.saveState(); err != nil {
 			d.Parallel = previous
+			d.Limits = oldLimits
 			http.Error(out, "Could not save job limit.", 500)
 			return
 		}
 	} else if input.Op == "benchmark" {
-		if len(d.Running) > 0 || len(d.Queue) > 0 || d.Bench.Running || d.Paused {
+		if draining() || d.Limits.Maintenance || len(d.Running) > 0 || len(d.Queue) > 0 || d.Bench.Running || d.Paused {
 			http.Error(out, "Wait for an idle, unpaused queue.", 409)
 			return
 		}
@@ -700,7 +715,7 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 	clients := map[string]any{}
 	for id := range w.keys {
 		p := w.profile(id)
-		clients[id] = map[string]any{"LastConnected": last[id], "CanReveal": len(p.SealedSecret) > 0, "Name": p.Name, "Access": p.Access, "Expires": p.Expires, "Expired": p.expired(now), "Generic": p.Generic, "Paired": true, "Roots": w.mediaRoots(id, p), "Finished": w.outputFolder(id, p)}
+		clients[id] = map[string]any{"Version": w.events.version(id), "LastConnected": last[id], "CanReveal": len(p.SealedSecret) > 0, "Name": p.Name, "Access": p.Access, "Expires": p.Expires, "Expired": p.expired(now), "Generic": p.Generic, "Paired": true, "Roots": w.mediaRoots(id, p), "Finished": w.outputFolder(id, p)}
 	}
 	cert, _ := os.ReadFile("server.der")
 	h.Set("Content-Type", "application/json")
@@ -726,7 +741,7 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 	}
 	selected := w.selected()
 	json.NewEncoder(out).Encode(map[string]any{
-		"Usage": d.live, "ServerTime": now.Unix(), "Events": events, "Series": series, "Matches": count, "Stats": d.stats, "Benchmark": d.Bench,
+		"Free": freeBytes(w.WorkDir), "Version": buildVersion(), "Usage": d.live, "ServerTime": now.Unix(), "Events": events, "Series": series, "Matches": count, "Stats": d.stats, "Benchmark": d.Bench,
 		"Jobs": view, "Clients": clients, "Mappings": w.Roots, "Certificate": base64.RawURLEncoding.EncodeToString(cert), "WorkerID": w.workerID, "StorageRoot": w.storageRoot(), "BaseDir": w.BaseDir, "Work": w.WorkDir, "Cards": w.cards,
 		"Selected": selected.Label, "Device": selected.Device, "Mode": selected.Mode,
 		"Encoders": d.encoderInfo, "Time": now.Format("15:04 MST"), "Warning": d.lastError,

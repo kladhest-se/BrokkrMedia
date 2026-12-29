@@ -123,3 +123,7 @@ body:has(#drawer[open]){overflow:hidden}
 .jobMetrics{grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:10px 16px;margin-top:14px;border-top:1px solid var(--edge);padding-top:10px}
 .jobMetrics span{margin:0 0 2px;font-size:13px}
 .jobMetrics b{font-size:14px}
+
+dialog.confirmAction{position:fixed;inset:0;margin:auto;background:#192532;color:#edf4fa;border:1px solid #405669;border-radius:14px;padding:22px;width:min(90vw,420px);height:auto;overflow-wrap:anywhere}
+.confirmAction::backdrop{background:#0009}
+.confirmAction button:last-child{float:right;color:#ffa6a6}

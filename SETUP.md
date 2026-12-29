@@ -103,3 +103,11 @@ Open a folder, choose Use this folder, then Save while idle. Browsing does not c
 In Settings → General → Data directory, choose the same dedicated share root on each worker. Each worker creates its own incoming, queue, working and finished directories under its UUID. The service must have write access to the share root. Give each worker its own local state directory. Back up `/var/lib/brokkrmedia-ui/worker-uuid` and preserve it on upgrades. Never clone the state of a running worker to a second instance.
 
 Before upgrading from direct storage, drain jobs and collect pending results. Existing files stay in place. Move any needed incoming files separately or use external Roots.shared mappings. In every client connection use the local share root, e.g. `/volume1/media_brokkrmedia`. PlayArr and PodArr discover the UUID automatically. Test and save each connection. UUIDs separate paths. They do not enforce permissions between users sharing the same group.
+
+## Recovery and resource controls
+
+Install the first upgrade while idle. Later runs of update.sh wait for active worker jobs to finish when the service advertises drain support. Maintenance mode blocks new starts until you turn it off.
+
+Keep the worker workspace on a filesystem that supports hard links. For resumable conversions the working directory holds a checkpoint after encoding. Reconnecting with the same attempt and source revision can restart verification or retrieve an already verified result. An interrupted partial encode starts over. Acknowledging delivery or cancelling releases the checkpoint. Startup cleans old abandoned work files but preserves pending deliveries. Check pending clients before changing storage directories.
+
+Under Settings → Workers → Parallel jobs, set a per-client limit or a Linux CPU affinity limit for each FFmpeg process. Plex protection halves the allowed CPU count while a Plex Transcoder process is visible. Hardware decoding is optional and retries in software on failure. Separate GPU engine figures depend on driver counters. The dashboard retains the latest 250 log events in the service state directory.

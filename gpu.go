@@ -13,6 +13,7 @@ import (
 )
 
 type accelerator struct {
+	decode                  bool
 	ID, Label, Mode, Device string
 	Available               bool
 	sensor                  string

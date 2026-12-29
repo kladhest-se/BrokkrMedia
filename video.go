@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -158,6 +159,13 @@ func encodeCommand(ctx context.Context, f *os.File, path string, args []string, 
 	f.Seek(0, 0)
 	opts := []string{"-nostdin", "-v", "error", "-xerror", "-progress", "pipe:1"}
 	opts = append(opts, target.input()...)
+	if target.decode {
+		if target.Mode == "nvenc" {
+			opts = append(opts, "-hwaccel", "cuda")
+		} else {
+			opts = append(opts, "-hwaccel", "vaapi", "-hwaccel_device", target.Device)
+		}
+	}
 	opts = append(opts, sourceArgs()...)
 	opts = append(opts, args...)
 	cmd := exec.CommandContext(ctx, mediaTool("ffmpeg"), append(opts, "-movflags", "+faststart", "-y", path)...)
@@ -175,6 +183,8 @@ func (w *Worker) encode(ctx context.Context, f *os.File, path string, args []str
 	if e = cmd.Start(); e != nil {
 		return e
 	}
+	var load atomic.Pointer[engineLoad]
+	defer manageProcess(ctx, cmd.Process.Pid, func(v engineLoad) { load.Store(&v) })()
 	scan := bufio.NewScanner(pipe)
 	stats := encodeStats{Duration: dur, Fallback: fallback}
 	for i, arg := range args {
@@ -185,6 +195,8 @@ func (w *Worker) encode(ctx context.Context, f *os.File, path string, args []str
 	}
 	report := func() {
 		snapshot := stats
+		snapshot.Engines = load.Load()
+		snapshot.HardwareDecode = target.decode
 		send(result{State: "Encoding", Percent: int(min(99, 100*stats.Position/dur)), metrics: &snapshot})
 	}
 	report()
@@ -212,7 +224,15 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 		return nil
 	}
 	send(result{State: "Encoding", Detail: res.Detail})
-	tmp, e := os.CreateTemp(w.WorkDir, "brokkr-*.mp4")
+	resume := false
+	if q.attempt != nil && q.attempt.path != "" && readReceipt(q.attempt.path).ID == q.attempt.id {
+		st, err := os.Lstat(q.attempt.path + ".mp4")
+		resume = err == nil && st.Mode().IsRegular()
+	}
+	if free := freeBytes(w.WorkDir); !resume && free > 0 && free < uint64(max(q.Size, 0))+64<<20 {
+		return errors.New("Insufficient disk space for conversion")
+	}
+	tmp, e := os.CreateTemp(w.WorkDir, "brokkr-work-*.mp4")
 	if e != nil {
 		return errors.New("No temporary storage")
 	}
@@ -220,6 +240,8 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 	tmp.Close()
 	defer os.Remove(name)
 	started := time.Now()
+	limits := w.resources()
+	ctx = resourcesContext(ctx, limits)
 	target, preset := w.encodingSettings()
 	setPreset(args, preset)
 	hw := target.hardware(args)
@@ -234,9 +256,26 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 	var verified *os.File
 	var video, audio stream
 	attempt := func(opts []string, device accelerator, fallback bool) error {
-		q.events.encoding(opts)
-		if err := w.encode(ctx, f, name, opts, device, src.duration(), fallback, send); err != nil {
-			return errors.New("FFmpeg failed. Check encoders, render access and temporary space")
+		recovering := resume
+		resume = false
+		if recovering {
+			q.events.write("INFO", "Resuming verification of completed encode")
+			os.Remove(name)
+			if err := os.Link(q.attempt.path+".mp4", name); err != nil {
+				return errors.New("Cannot reopen saved encode")
+			}
+		} else {
+			q.events.encoding(opts)
+			device.decode = limits.HardwareDecode && device.Mode != "cpu"
+			err := w.encode(ctx, f, name, opts, device, src.duration(), fallback, send)
+			if err != nil && device.decode && ctx.Err() == nil {
+				q.events.write("WARN", "Hardware decode attempt failed · retrying with software decoding")
+				device.decode = false
+				err = w.encode(ctx, f, name, opts, device, src.duration(), fallback, send)
+			}
+			if err != nil {
+				return errors.New("FFmpeg failed. Check encoders, render access and temporary space")
+			}
 		}
 		output, e := os.Open(name)
 		if e != nil {
@@ -247,11 +286,21 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 		v, a := dst.tracks()
 		sv, sa := src.tracks()
 		if e != nil || !q.Output.matches(src, dst) || v.Width != sv.Width || v.Height != sv.Height || v.Codec != "hevc" && v.Codec != "h264" || v.Codec == "hevc" && v.Tag != "hvc1" || sa.Codec != "" && a.Codec != "aac" || dst.duration() <= 0 || math.Abs(dst.duration()-src.duration()) > 2 {
+			if q.attempt != nil && ctx.Err() == nil {
+				removeCheckpoint(q.attempt.path)
+			}
 			output.Close()
 			return errors.New("Output metadata verification failed")
 		}
 
+		if !recovering && q.attempt.stage(name, output) != nil {
+			output.Close()
+			return errors.New("Cannot save completed encode")
+		}
 		if err := verifyDecode(ctx, output, dst.duration(), send); err != nil {
+			if q.attempt != nil && ctx.Err() == nil {
+				removeCheckpoint(q.attempt.path)
+			}
 			output.Close()
 			return err
 		}
@@ -259,7 +308,7 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 		video, audio = v, a
 		return nil
 	}
-	useGPU := hw != nil && target.Mode != "cpu"
+	useGPU := resume || hw != nil && target.Mode != "cpu"
 	if useGPU {
 		e = attempt(hw, target, false)
 	}
@@ -269,7 +318,7 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 		}
 		if useGPU {
 			q.events.write("WARN", "Hardware attempt failed · "+e.Error()+" · Retrying on CPU")
-			send(result{State: "Encoding", Detail: res.Detail + " · CPU fallback · " + preset})
+			send(result{State: "Encoding", Detail: res.Detail + " · CPU fallback · " + preset + " · " + e.Error()})
 		}
 		e = attempt(args, accelerator{Mode: "cpu"}, useGPU)
 	}
@@ -330,6 +379,8 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 
 // FFmpeg writes key=value blocks terminated by progress=continue or end.
 type encodeStats struct {
+	Engines                        *engineLoad
+	HardwareDecode                 bool
 	Encoder                        string
 	Fallback                       bool
 	Duration, Position, FPS, Speed float64
