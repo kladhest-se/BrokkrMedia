@@ -150,7 +150,14 @@ dialog.confirmAction{position:fixed;inset:0;margin:auto;background:#192532;color
 #updatesPanel{max-width:920px;margin:18px auto;overflow-wrap:anywhere}
 #updatesPanel .buildSummary{padding:18px 20px;background:#162432}
 #updatesPanel .buildBar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;border-bottom:1px solid var(--edge);padding-bottom:14px}
-#updatesPanel h3{margin:6px 0;font-size:21px}
+#updatesPanel h3{margin:18px 0 12px;font-size:21px;letter-spacing:-.03em}
+#updatesPanel code{font-family:ui-monospace,monospace}
+#updatesPanel small,#buildHistory time{font-weight:400;letter-spacing:normal}
+#updatesPanel .buildSummary button{padding:8px 14px}
+#settings #checkBuild{color:#e3e7ed;background:#262d37;border-color:#404b59;font-weight:400}
+#settings #checkBuild:hover{border-color:var(--cyan)}
+#updatesPanel #buildLink:not(:hover){text-decoration:none}
+#updatesPanel p{margin:14px 0;line-height:1.55}
 #updatesPanel small,#buildHistory time{color:var(--muted)}
 #updatesPanel label{display:grid;gap:6px;min-width:min(210px,100%);max-width:100%}
 #updateChannel{padding:6px 10px;min-height:38px}
@@ -160,12 +167,12 @@ dialog.confirmAction{position:fixed;inset:0;margin:auto;background:#192532;color
 #buildStatus{margin-bottom:0}
 #buildResult:empty{display:none}
 #buildHistory{list-style:none;padding:0;margin:20px 4px}
-#buildHistory li{position:relative;padding:14px 0 14px 18px;border-left:2px solid var(--edge);font-size:14px}
-#buildHistory li:before{content:'';position:absolute;left:-5px;top:21px;width:8px;height:8px;border-radius:50%;background:var(--muted)}
+#buildHistory li{position:relative;padding:24px 0 24px 18px;border-left:2px solid var(--edge);font-size:14px}
+#buildHistory li:before{content:'';position:absolute;left:-5px;top:33px;width:8px;height:8px;border-radius:50%;background:var(--muted)}
 #buildHistory li.current:before{background:var(--cyan)}
-#buildHistory b{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:5px}
-#buildHistory span{background:var(--edge);padding:2px 9px;border-radius:20px;font-size:12px}
-#buildHistory .current span{background:#63dfe323;color:var(--cyan)}
+#buildHistory b{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;font-size:18px}
+#updatesPanel #buildHistory span{background:#ffffff1a;padding:2px 9px;border-radius:20px;font-size:12px}
+#updatesPanel #buildHistory .current span{background:#63dfe323;color:var(--cyan)}
 #buildHistory div{white-space:pre-line}
 #hostMeters small,.encodingInfo small{display:block;color:#aabed0;margin-top:6px;line-height:1.4}
 #hostMeters small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

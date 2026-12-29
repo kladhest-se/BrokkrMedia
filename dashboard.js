@@ -802,7 +802,7 @@ function ask(message){
 let updateTimer,updateTarget='',updateBusy=false
 function channelInfo(){
  const dev=$('updateChannel').value==='developer'
- $('channelHint').textContent=dev?'Development builds follow main and may be unstable.':'Stable releases published on GitHub.'
+ $('channelHint').textContent=dev?'Development builds may be unstable.':'Latest published release. Pre-releases are excluded.'
  $('buildLink').href='https://github.com/kladhest-se/BrokkrMedia/'+(dev?'commits/main/':'releases')
  $('buildHistory').replaceChildren()
  $('buildResult').textContent=''
@@ -827,7 +827,7 @@ function buildTimeline(x){
   if(current)li.className='current'
   title.append(element('code',/^[0-9a-f]{40}$/.test(row.Ref)?row.Ref.slice(0,10):row.Ref))
   if(row.Date)title.append(element('time',row.Date.slice(0,10)))
-  title.append(element('span',current?'Installed':developer?'Developer':'Release'))
+  title.append(element('span',current?'Installed':developer?'Development':'Stable'))
   li.append(title)
   if(row.Notes)li.append(element('div',row.Notes.trim()))
   list.append(li)
@@ -845,12 +845,16 @@ async function updateBuild(Op){
   if(!response.ok)throw Error(await response.text())
   const x=await response.json()
   $('installedBuild').textContent=x.Installed.slice(0,10)||'Local build'
+  $('buildPlatform').textContent=(x.Platform||'').replace(/^linux/,'Linux')
   buildTimeline(x)
-  $('buildResult').textContent=x.Status
+  $('buildResult').textContent=(x.Status||'').replace(/^Installed (developer|release) · ([a-f0-9]{40})$/,(_,channel,sha)=>'Installed '+sha.slice(0,10))
   updateBusy=x.Busy
   updateTarget=x.Commit
   if(x.Busy)status.textContent='Update in progress'
-  else if(x.Commit)status.textContent=x.Version+' · '+x.Commit.slice(0,10)+(x.Installed===x.Commit?' · Up to date':x.Ready?' · Ready to install':'')
+  else if(x.Commit){
+   const version=Name==='developer'?x.Commit.slice(0,10):x.Version
+   status.textContent=x.Installed===x.Commit?'Up to date':version+(x.Ready?' · Ready to install':'')
+  }
   else status.textContent='Check for updates to see the latest build.'
   if(!x.Ready)status.textContent+=' Run install.sh once to enable dashboard updates.'
   install.hidden=!x.Ready||x.Busy||!x.Commit||x.Installed===x.Commit

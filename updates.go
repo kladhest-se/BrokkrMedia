@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"time"
@@ -24,6 +25,7 @@ var commitID = regexp.MustCompile("^[0-9a-f]{40}$")
 
 type buildNote struct{ Ref, Date, Notes string }
 type updateInfo struct {
+	Platform                                    string
 	History                                     []buildNote `json:",omitempty"`
 	Installed, Channel, Version, Commit, Status string
 	Ready, Busy                                 bool
@@ -130,7 +132,7 @@ func latestBuild(ctx context.Context, client *http.Client, channel string) (upda
 	return x, nil
 }
 func updateState() updateInfo {
-	x := updateInfo{Installed: installedRevision()}
+	x := updateInfo{Installed: installedRevision(), Platform: runtime.GOOS + " · " + runtime.GOARCH}
 	_, e := os.Stat("/etc/systemd/system/brokkrmedia-update.path")
 	x.Ready = e == nil && os.Getenv("BROKKR_STATE") == filepath.Dir(updateRequest)
 	_, e = os.Stat(updateRequest)
