@@ -38,6 +38,7 @@ type Config struct {
 	Device      string
 }
 type Worker struct {
+	attempts  attemptStore
 	events    eventLog
 	storageMu sync.RWMutex
 	workerID  string
@@ -48,6 +49,7 @@ type Worker struct {
 	cards []accelerator
 }
 type request struct {
+	attempt        *conversionAttempt
 	Version        int         `json:",omitempty"`
 	Output         *outputSpec `json:",omitempty"`
 	events         *jobEvents
@@ -221,6 +223,14 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	if w.events.connected(app) || v2 || r.URL.Path == "/v1/job" {
 		events.write("INFO", "Client authenticated")
 	}
+	if r.URL.Path == "/v1/jobs/attempt" && r.Method == "POST" {
+		if !profile.permits("convert") {
+			http.Error(out, "Denied", 403)
+			return
+		}
+		w.attempts.control(out, attemptKey{app, r.Header.Get("X-Brokkr-Attempt")}, r.Header.Get("X-Brokkr-Action"))
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, "/v1/jobs/") {
 		w.jobStatus(out, r, app)
 		return
@@ -255,7 +265,18 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		http.Error(out, "Client permission denied", 403)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Hour)
+	parent := r.Context()
+	key := attemptKey{app, r.Header.Get("X-Brokkr-Attempt")}
+	resumable := q.Op == "convert" && key.token != ""
+	if resumable {
+		if len(key.token) != 26 {
+			http.Error(out, "Invalid attempt", 400)
+			return
+		}
+		out.Header().Set("X-Brokkr-Resume", "1")
+		parent = context.WithoutCancel(parent)
+	}
+	ctx, cancel := context.WithTimeout(parent, 12*time.Hour)
 	defer cancel()
 	var current *entry
 	var id string
@@ -284,6 +305,22 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		}
 		if current != nil {
 			w.ui.progress(current, x)
+		}
+		if a := q.attempt; a != nil {
+			w.attempts.Lock()
+			a.latest = x
+			w.attempts.Unlock()
+			if x.State != "Encoding" {
+				return
+			}
+			// Losing the progress stream must not abort FFmpeg.
+			if r.Context().Err() == nil {
+				http.NewResponseController(out).SetWriteDeadline(time.Now().Add(10 * time.Second))
+				json.NewEncoder(out).Encode(x)
+				http.NewResponseController(out).Flush()
+				http.NewResponseController(out).SetWriteDeadline(time.Time{})
+			}
+			return
 		}
 		if json.NewEncoder(out).Encode(x) != nil {
 			cancel()
@@ -319,6 +356,25 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	q.noQueue = r.Header.Get("X-Brokkr-Queue") == "skip"
 	id = jobKey(app, q)
 	events.base.Job = id[:12]
+	if resumable {
+		out.Header().Set("X-Brokkr-Job-ID", id)
+		w.attempts.Lock()
+		if a := w.attempts.jobs[key]; a != nil {
+			w.attempts.Unlock()
+			if a.id != id {
+				http.Error(out, "Attempt does not match job", 409)
+				return
+			}
+			events.write("INFO", "Client reconnected to conversion")
+			w.attempts.follow(out, r, a)
+			return
+		}
+		if len(w.attempts.jobs) >= 256 {
+			w.attempts.Unlock()
+			http.Error(out, "Pending delivery limit", 503)
+			return
+		}
+	}
 	events.write("INFO", "Job received · "+q.Op)
 	q.events = events
 	out.Header().Set("X-Brokkr-Job-ID", id)
@@ -328,6 +384,23 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		job, wait = w.ui.startScan(ctx, app, q, cancel)
 	} else {
 		job, wait = w.ui.begin(app, q, cancel, q.Op != "convert" || w.allowed())
+	}
+	if resumable {
+		if job != nil {
+			if w.attempts.jobs == nil {
+				w.attempts.jobs = make(map[attemptKey]*conversionAttempt)
+			}
+			a := &conversionAttempt{id: id, folder: q.destination, cancel: cancel, done: make(chan struct{}), latest: result{JobID: id, State: "Encoding", Detail: "Preparing conversion"}}
+			w.attempts.jobs[key] = a
+			q.attempt = a
+			defer func() {
+				w.attempts.finish(key, a)
+				if r.Context().Err() == nil {
+					w.attempts.follow(out, r, a)
+				}
+			}()
+		}
+		w.attempts.Unlock()
 	}
 	if job == nil {
 		if wait.State == "Waiting" && wait.Detail != "Queue full" {
@@ -363,9 +436,9 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		}
 	}
 }
-func deliver(f *os.File, out io.Writer, send func(result), res result) error {
+func deliver(ctx context.Context, f *os.File, out io.Writer, send func(result), res result) error {
 	h := sha256.New()
-	n, e := io.Copy(h, f)
+	n, e := io.Copy(h, cancellable{ctx, f})
 	if e != nil || n == 0 {
 		return errors.New("Cannot verify output")
 	}
@@ -376,6 +449,9 @@ func deliver(f *os.File, out io.Writer, send func(result), res result) error {
 	res.Size = n
 	res.Digest = hex.EncodeToString(h.Sum(nil))
 	send(res)
+	if out == nil {
+		return nil
+	}
 	if sent, err := io.Copy(out, f); err != nil || sent != n {
 		return errors.New("Transfer interrupted")
 	}

@@ -277,7 +277,11 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 		return e
 	}
 	output := verified
-	defer output.Close()
+	defer func() {
+		if q.attempt == nil || q.attempt.file != output {
+			output.Close()
+		}
+	}()
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -313,7 +317,11 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 	if q.Shared {
 		return publish()
 	}
-	e = deliver(output, out, send, res)
+	if q.attempt != nil {
+		q.attempt.file = output
+		return deliver(ctx, output, nil, send, res)
+	}
+	e = deliver(ctx, output, out, send, res)
 	if e == nil {
 		q.events.write("INFO", "Output delivered via HTTPS")
 	}

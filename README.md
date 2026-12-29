@@ -107,3 +107,10 @@ Open **Logs** to filter the latest 250 events by severity and client. **Clients 
 ### Live performance
 
 Overview samples host CPU and available GPU device counters every three seconds. These include other processes and may not reflect dedicated video engine activity. Missing sensors show as unavailable. Active encoding cards in Overview and Jobs report FFmpeg progress, source size, bytes written, encoder, elapsed time, video position, frame rate and speed. Estimated remaining time covers encoding only. Verification, MP4 finalization and delivery can take additional time. VAAPI and NVENC accelerate video encoding while decoding runs on the CPU. A video encoder of `copy` means the video stream is preserved.
+
+
+### Client reconnection
+
+PlayArr 0.1-0080 and PodArr 0.1-0075 or later can reconnect after a client restart during encoding, verification or delivery. Earlier clients keep their original connection-bound behavior. Upgrade while idle. Keep BrokkrMedia running and the worker mapping unchanged until import succeeds.
+
+Authenticated conversion requests opt in with a stable X-Brokkr-Attempt value. Repeating the same request reattaches to the existing job. Verified HTTPS output occupies local disk until acknowledged. Shared output remains in the finished folder. The client sends an authenticated POST to `/v1/jobs/attempt` with the same attempt and X-Brokkr-Action set to `ack` after import or `cancel` on explicit cancellation. The worker limits active and retained attempts to 256. Attempt tracking is in memory and does not survive worker restarts.
