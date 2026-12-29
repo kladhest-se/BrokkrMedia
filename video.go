@@ -220,7 +220,8 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 	tmp.Close()
 	defer os.Remove(name)
 	started := time.Now()
-	target := w.target()
+	target, preset := w.encodingSettings()
+	setPreset(args, preset)
 	hw := target.hardware(args)
 	if q.Output != nil {
 		for i, s := range hw {
@@ -229,35 +230,62 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 			}
 		}
 	}
-	if hw != nil && target.Mode != "cpu" {
-		q.events.encoding(hw)
-		e = w.encode(ctx, f, name, hw, target, src.duration(), false, send)
-	} else {
-		hw = nil
-	}
-	if hw == nil || e != nil && target.Mode != "vaapi" && target.Mode != "nvenc" && ctx.Err() == nil {
-		if hw != nil {
-			q.events.write("WARN", "Hardware encoding failed · Retrying on CPU")
+
+	var verified *os.File
+	var video, audio stream
+	attempt := func(opts []string, device accelerator, fallback bool) error {
+		q.events.encoding(opts)
+		if err := w.encode(ctx, f, name, opts, device, src.duration(), fallback, send); err != nil {
+			return errors.New("FFmpeg failed. Check encoders, render access and temporary space")
 		}
-		q.events.encoding(args)
-		e = w.encode(ctx, f, name, args, accelerator{Mode: "cpu"}, src.duration(), hw != nil, send)
+		output, e := os.Open(name)
+		if e != nil {
+			return errors.New("Cannot open converted file")
+		}
+
+		dst, e := probe(ctx, output)
+		v, a := dst.tracks()
+		sv, sa := src.tracks()
+		if e != nil || !q.Output.matches(src, dst) || v.Width != sv.Width || v.Height != sv.Height || v.Codec != "hevc" && v.Codec != "h264" || v.Codec == "hevc" && v.Tag != "hvc1" || sa.Codec != "" && a.Codec != "aac" || dst.duration() <= 0 || math.Abs(dst.duration()-src.duration()) > 2 {
+			output.Close()
+			return errors.New("Output metadata verification failed")
+		}
+
+		if err := verifyDecode(ctx, output, dst.duration(), send); err != nil {
+			output.Close()
+			return err
+		}
+		verified = output
+		video, audio = v, a
+		return nil
+	}
+	useGPU := hw != nil && target.Mode != "cpu"
+	if useGPU {
+		e = attempt(hw, target, false)
+	}
+	if !useGPU || e != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if useGPU {
+			q.events.write("WARN", "Hardware attempt failed · "+e.Error()+" · Retrying on CPU")
+			send(result{State: "Encoding", Detail: res.Detail + " · CPU fallback · " + preset})
+		}
+		e = attempt(args, accelerator{Mode: "cpu"}, useGPU)
 	}
 	if e != nil {
-		return errors.New("FFmpeg failed. Check encoders, render access and temporary space")
+		return e
 	}
-	output, e := os.Open(name)
-	if e != nil {
-		return errors.New("Cannot open converted file")
-	}
+	output := verified
 	defer output.Close()
-	dst, e := probe(ctx, output)
-	v, a := dst.tracks()
-	sv, sa := src.tracks()
-	if e != nil || !q.Output.matches(src, dst) || v.Width != sv.Width || v.Height != sv.Height || v.Codec != "hevc" && v.Codec != "h264" || v.Codec == "hevc" && v.Tag != "hvc1" || sa.Codec != "" && a.Codec != "aac" || dst.duration() <= 0 || math.Abs(dst.duration()-src.duration()) > 2 {
-		return errors.New("Output verification failed")
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
+	v, a := video, audio
 	q.events.write("INFO", "Transcoding completed duration="+time.Since(started).Round(time.Millisecond).String())
-	output.Seek(0, 0)
+	if _, err := output.Seek(0, 0); err != nil {
+		return errors.New("Cannot rewind verified output")
+	}
 	res.Detail = fmt.Sprintf("%dp · %s · %s", v.Height, v.Codec, a.Codec)
 	publish := func() error {
 		err := w.publish(ctx, output, q.destination, send, res)

@@ -41,6 +41,7 @@ type ledger struct {
 	Permissions    permissions
 	YouTubeDelay   *int
 	Accelerator    string
+	CPUPreset      string
 	OpenAccess     bool
 	Paused         bool
 	From, Until    int
@@ -372,6 +373,7 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		Expires                                                                                           *int64
 		Secret                                                                                            string
 		IncludeLogs                                                                                       bool
+		CPUPreset                                                                                         string
 		Op, ID, Name, Access, Username, Password, NewPassword, Digest, Root, Path, Filter, Search, Period string
 		YouTube                                                                                           bool
 		YouTubeDelay                                                                                      int
@@ -580,10 +582,19 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 			http.Error(out, "Choose an available encoder.", 400)
 			return
 		}
+		oldPreset := d.CPUPreset
+		if input.CPUPreset != "" {
+			if !validPreset(input.CPUPreset) {
+				http.Error(out, "Unknown CPU preset", 400)
+				return
+			}
+			d.CPUPreset = input.CPUPreset
+		}
 		old := d.Accelerator
 		d.Accelerator = input.ID
 		if d.saveState() != nil {
 			d.Accelerator = old
+			d.CPUPreset = oldPreset
 			http.Error(out, "Cannot save encoder choice.", 500)
 			return
 		}

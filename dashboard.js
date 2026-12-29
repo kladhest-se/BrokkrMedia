@@ -65,7 +65,7 @@ function jobMetrics(info,j){
   if(s.FPS>0)stat('Frame rate',s.FPS.toFixed(1)+' fps')
   if(s.Speed>0){
    stat('Speed',s.Speed.toFixed(2)+'×')
-   if(j.State==='Encoding'&&s.Position>0&&s.Duration>s.Position)stat('Est. remaining',clockSpan((s.Duration-s.Position)/s.Speed))
+   if(j.State==='Encoding'&&!j.Detail?.startsWith('Verifying')&&s.Position>0&&s.Duration>s.Position)stat('Est. remaining',clockSpan((s.Duration-s.Position)/s.Speed))
   }
  }
  if(grid.childElementCount)info.append(grid)
@@ -75,18 +75,19 @@ function jobs(target,items,empty,history=false){
  list.replaceChildren()
  if(!items?.length){list.append(line(empty,''));return}
  for(const j of items){
-  const detail=[jobClients[j.Client]?.Name||j.Client,j.Op,j.State,j.Detail]
+  const verifying=j.State==='Encoding'&&j.Detail?.startsWith('Verifying video and audio')
+  const detail=[jobClients[j.Client]?.Name||j.Client,j.Op,verifying?'':j.State,j.Detail]
   if(j.State!=='Encoding'&&j.Size>0)detail.push(fileSize(j.Size))
   if(j.Output>0)detail.push('Output '+fileSize(j.Output))
   if(j.Finished&&j.Started)detail.push(clockSpan(j.Finished-j.Started))
   if(j.Finished&&j.Encoding)detail.push(j.Encoding.Encoder)
   if(j.Finished)detail.push(new Date(j.Finished*1000).toLocaleString())
-  if(j.State==='Encoding')detail.push(j.Percent+'%')
+  if(j.State==='Encoding'&&!verifying)detail.push(j.Percent+'%')
   const row=line(j.File,detail.filter(Boolean).join(' · '))
   if(j.State==='Encoding'){
    const bar=document.createElement('progress')
-   bar.setAttribute('aria-label','Encoding progress')
-   bar.max=100;bar.value=j.Percent;row.firstChild.append(bar)
+   bar.setAttribute('aria-label',verifying?'Verification progress':'Encoding progress')
+   bar.max=100;bar.value=verifying?parseInt(j.Detail.split('·').pop(),10):j.Percent;row.firstChild.append(bar)
    row.firstChild.className='encodingInfo'
    jobMetrics(row.firstChild,j)
   }
@@ -147,7 +148,7 @@ function render(x){
  settings.base=x.StorageRoot||''
  $('storageSummary').textContent=settings.base||'Individual paths'
  settings.cards=x.Cards||[]
- $('gpuSummary').textContent=x.Selected||'Server default'
+ $('gpuSummary').textContent=(x.Selected||'Server default')+' · CPU preset '+(q.CPUPreset||'veryfast')
  $('delaySummary').textContent=(q.YouTubeDelay??120)+' seconds'
  $('limitSummary').textContent=q.Parallel===1?'1 job at a time':q.Parallel+' jobs at a time'
  const hour=h=>String(h).padStart(2,'0')+':00'
@@ -435,6 +436,7 @@ document.querySelectorAll('[data-edit]').forEach(button=>button.onclick=()=>{
  const id=button.dataset.edit
  for(const key of Object.keys(titles))$(key).hidden=key!==id
  if(id==='deviceForm'){
+  $('cpuPreset').value=settings.CPUPreset||'veryfast'
   $('gpuChoice').replaceChildren(...settings.cards.map(card=>{
    const backend=card.ID&&card.ID!=='cpu'?' · '+card.Mode.toUpperCase():''
    const option=new Option(card.Label+backend+(card.Available?'':' · Unavailable'),card.ID)
@@ -537,7 +539,7 @@ function previewWorker(){
 $('dataDirectory').oninput=previewWorker
 $('storageForm').onsubmit=e=>{e.preventDefault();saveSetting('storage',{Path:$('dataDirectory').value.trim()})}
 $('schedule').onsubmit=e=>{e.preventDefault();saveSetting('schedule',{From:+$('from').value,Until:+$('until').value})}
-$('deviceForm').onsubmit=e=>{e.preventDefault();saveSetting('accelerator',{ID:$('gpuChoice').value})}
+$('deviceForm').onsubmit=e=>{e.preventDefault();saveSetting('accelerator',{ID:$('gpuChoice').value,CPUPreset:$('cpuPreset').value})}
 $('ytTiming').onsubmit=e=>{e.preventDefault();saveSetting('youtubeDelay',{YouTubeDelay:+$('ytDelay').value})}
  $('limits').onsubmit=e=>{e.preventDefault();saveSetting('parallel',{Parallel:+$('parallel').value})}
 $('changePassword').onsubmit=e=>{

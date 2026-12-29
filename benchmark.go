@@ -34,7 +34,7 @@ func advice(speed float64, realFile bool) string {
 
 // The dashboard mutex protects both the benchmark reservation and its report.
 func (w *Worker) runBenchmark(ctx context.Context, base, path string, youtube bool) {
-	target := w.target()
+	target, preset := w.encodingSettings()
 	d := &w.ui
 	successes, expected := 0, 1
 
@@ -56,6 +56,7 @@ func (w *Worker) runBenchmark(ctx context.Context, base, path string, youtube bo
 		d.Unlock()
 	}()
 	run := func(label string, f *os.File, args []string, seconds float64) {
+		setPreset(args, preset)
 		hw := target.hardware(args)
 		for _, gpu := range []bool{true, false} {
 			if ctx.Err() != nil || gpu && target.Mode == "cpu" || !gpu && (target.Mode == "vaapi" || target.Mode == "nvenc") {
@@ -261,6 +262,9 @@ func (w *Worker) measure(ctx context.Context, f *os.File, args []string, device 
 	v, _ := x.tracks()
 	if e != nil || v.Width <= 0 || x.duration() < seconds*0.95 || x.duration() > 31 {
 		return "Incomplete or unreadable test output.", false
+	}
+	if verifyDecode(ctx, out, x.duration(), nil) != nil {
+		return "Output failed full decode verification.", false
 	}
 	speed := x.duration() / elapsed
 	fps := ""

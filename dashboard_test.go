@@ -73,6 +73,11 @@ func TestDashboard(t *testing.T) {
 	post(`{"Op":"accelerator","ID":"disabled"}`, origin, c, 400)
 	post(`{"Op":"accelerator","ID":"/tmp/unknown"}`, origin, c, 400)
 	post(`{"Op":"accelerator","ID":"cpu"}`, origin, c, 200)
+	post(`{"Op":"accelerator","ID":"cpu","CPUPreset":"unknown"}`, origin, c, 400)
+	post(`{"Op":"accelerator","ID":"cpu","CPUPreset":"superfast"}`, origin, c, 200)
+	if _, preset := w.encodingSettings(); preset != "superfast" {
+		t.Fatal(preset)
+	}
 	if w.target().Mode != "cpu" {
 		t.Fatal("encoder selection")
 	}
