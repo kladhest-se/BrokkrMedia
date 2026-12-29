@@ -37,6 +37,8 @@ type entry struct {
 	Seen, Started, Finished, Size, Output int64
 }
 type ledger struct {
+	LocalTemp  string
+	ReserveGiB int
 	VerifyMode string
 	Limits     limits
 	Benchmarks []benchmarkRecord
@@ -79,6 +81,7 @@ func (w *Worker) loadDashboard() {
 	if w.BaseDir != "" {
 		d.queueFile = filepath.Join(w.BaseDir, "queue", "waiting.json")
 	}
+	d.ReserveGiB = 5
 	d.Parallel = 1
 	d.From, d.Until = w.From, w.Until
 	d.sessions = make(map[string]time.Time)
@@ -389,6 +392,7 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		Secret                                                                                            string
 		IncludeLogs                                                                                       bool
 		Limits                                                                                            limits
+		ReserveGiB                                                                                        int
 		VerifyMode                                                                                        string
 		CPUPreset                                                                                         string
 		Op, ID, Name, Access, Username, Password, NewPassword, Digest, Root, Path, Filter, Search, Period string
@@ -631,6 +635,11 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 			http.Error(out, err.Error(), 400)
 			return
 		}
+	} else if input.Op == "processing" {
+		if err := w.changeProcessing(input.Path, input.ReserveGiB); err != nil {
+			http.Error(out, err.Error(), 400)
+			return
+		}
 	} else if input.Op == "storage" {
 		if err := w.changeStorage(strings.TrimSpace(input.Path)); err != nil {
 			http.Error(out, err.Error(), 400)
@@ -761,8 +770,8 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 	}
 	selected := w.selected()
 	json.NewEncoder(out).Encode(map[string]any{
-		"Free": freeBytes(w.WorkDir), "Version": buildVersion(), "Usage": d.live, "ServerTime": now.Unix(), "Events": events, "Series": series, "Matches": count, "Stats": d.stats, "Benchmark": d.Bench,
-		"Jobs": view, "Clients": clients, "Mappings": w.Roots, "Certificate": base64.RawURLEncoding.EncodeToString(cert), "WorkerID": w.workerID, "StorageRoot": w.storageRoot(), "BaseDir": w.BaseDir, "Work": w.WorkDir, "Cards": w.cards,
+		"Free": freeBytes(w.processingDir()), "Version": buildVersion(), "Usage": d.live, "ServerTime": now.Unix(), "Events": events, "Series": series, "Matches": count, "Stats": d.stats, "Benchmark": d.Bench,
+		"Jobs": view, "Clients": clients, "Mappings": w.Roots, "Certificate": base64.RawURLEncoding.EncodeToString(cert), "WorkerID": w.workerID, "StorageRoot": w.storageRoot(), "BaseDir": w.BaseDir, "Work": w.processingDir(), "Cards": w.cards,
 		"Selected": selected.Label, "Device": selected.Device, "Mode": selected.Mode,
 		"Encoders": d.encoderInfo, "Time": now.Format("15:04 MST"), "Warning": d.lastError,
 	})

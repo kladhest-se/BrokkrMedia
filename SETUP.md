@@ -111,3 +111,11 @@ Install the first upgrade while idle. Later runs of update.sh wait for active wo
 Keep the worker workspace on a filesystem that supports hard links. For resumable conversions the working directory holds a checkpoint after encoding. Reconnecting with the same attempt and source revision can restart verification or retrieve an already verified result. An interrupted partial encode starts over. Acknowledging delivery or cancelling releases the checkpoint. Startup cleans old abandoned work files but preserves pending deliveries. Check pending clients before changing storage directories.
 
 Under Settings → Workers → Parallel jobs, set a per-client limit or a Linux CPU affinity limit for each FFmpeg process. Plex protection halves the allowed CPU count while a Plex Transcoder process is visible. Hardware decoding is optional and retries in software on failure. Separate GPU engine figures depend on driver counters. The dashboard retains the latest 250 log events in the service state directory.
+
+## Local processing with shared storage
+
+While idle, open **Settings → General → Local processing directory → Edit**. Choose **Use local cache** for `/var/cache/brokkrmedia` or enter an existing absolute path on a local disk. Save to test write access and hard links. The service uses a private `brokkr-<worker UUID>` subdirectory. With systemd, the standard cache path is writable through CacheDirectory. For another mount, check service permissions and ReadWritePaths. Mount dedicated disks before starting the service.
+
+The shared data directory and client mappings stay unchanged. FFmpeg reads the source in place, writes its output locally and verifies that local file. Shared delivery copies the verified result to a partial file in the finished folder before renaming it. HTTPS delivery streams directly from local storage. Benchmarks and restart checkpoints also use the processing directory.
+
+The free space reserve defaults to 5 GiB. Before starting a new encode, the worker checks for the source size plus 64 MiB above this reserve. This startup check is an estimate. Larger outputs or simultaneous jobs can consume additional space. Keep the directory available until clients acknowledge their results. **Use default** restores the original working directory without moving existing files.

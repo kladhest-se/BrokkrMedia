@@ -15,10 +15,10 @@ import (
 // Never use request strings as filesystem paths. Each attempt belongs to one
 // authenticated client. The job hash also binds source revision and profile.
 func (w *Worker) checkpoint(k attemptKey) string {
-	if w.WorkDir == "" || k.token == "" {
+	if w.checkProcessing() != nil || w.processingDir() == "" || k.token == "" {
 		return ""
 	}
-	return filepath.Join(w.WorkDir, fmt.Sprintf(".resume-%x", sha256.Sum256([]byte(k.client+"\x00"+k.token))))
+	return filepath.Join(w.processingDir(), fmt.Sprintf(".resume-%x", sha256.Sum256([]byte(k.client+"\x00"+k.token))))
 }
 
 type receipt struct {
@@ -104,17 +104,17 @@ func (s *attemptStore) restore(k attemptKey, path, id, folder string) bool {
 	return true
 }
 func (w *Worker) sweep() {
-	if w.WorkDir == "" {
+	if w.checkProcessing() != nil || w.processingDir() == "" {
 		return
 	}
 	work := regexp.MustCompile(`^brokkr-work-[0-9]+[.]mp4$`)
-	entries, _ := os.ReadDir(w.WorkDir)
+	entries, _ := os.ReadDir(w.processingDir())
 	for _, entry := range entries {
 		n := entry.Name()
 		if !work.MatchString(n) && (!strings.HasPrefix(n, ".resume-") || !strings.HasSuffix(n, ".mp4") || len(n) != 76) {
 			continue
 		}
-		path := filepath.Join(w.WorkDir, n)
+		path := filepath.Join(w.processingDir(), n)
 		// Only remove uncommitted links. Never age out an unacknowledged result.
 		if st, e := entry.Info(); e == nil && st.Mode().IsRegular() && time.Since(st.ModTime()) > 24*time.Hour {
 			if _, e = os.Stat(strings.TrimSuffix(path, ".mp4") + ".json"); os.IsNotExist(e) {

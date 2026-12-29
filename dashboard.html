@@ -67,6 +67,7 @@
 <button role="tab" id="securityTab" tabindex="-1" aria-selected="false" aria-controls="securityPanel">Security</button>
 </div>
 <div role="tabpanel" id="generalPanel" aria-labelledby="generalTab">
+<article class="row"><div><b>Local processing directory</b><span id="processingSummary"></span></div><button data-edit="processingForm" aria-label="Edit local processing directory">Edit</button></article>
 <article class="row"><div><b>Data directory</b><span id="storageSummary"></span></div><button data-edit="storageForm" aria-label="Edit data directory">Edit</button></article>
 <article class="row"><div><b>File permissions</b><span id="permissionSummary"></span></div><button data-edit="permissionForm" aria-label="Edit file permissions">Edit</button></article>
 <article class="row"><div><b>YouTube benchmark delay</b><span id="delaySummary"></span></div><button data-edit="ytTiming" aria-label="Edit YouTube benchmark delay">Edit</button></article>
@@ -101,6 +102,12 @@
 <label>chmod File<input id="fileMode" required pattern="6[0246]{2}" maxlength="3"></label>
 <p>Applies to existing and new client output folders and future shared MP4s. The finished parent allows traversal without group write access. Group members can access each other’s outputs with 770 and 660.</p>
 <p>Disabling stops future changes. Existing permissions stay in place.</p>
+</form>
+<form id="processingForm" hidden>
+<label>Local processing directory<input id="localTemp" placeholder="/var/cache/brokkrmedia" pattern="/.+" autocomplete="off"></label>
+<div><button type="button" id="useCache">Use local cache</button> <button type="button" id="useDefault">Use default</button></div>
+<label>Free space reserve (GiB)<input type="number" id="reserveGiB" min="0" max="65536" required></label>
+<p>Encoding and verification run here. Finished files stay in the configured destination.</p>
 </form>
 <form id="storageForm" hidden><label for="dataDirectory">Data directory</label><div class="pathField"><input id="dataDirectory" required pattern="/.+" placeholder="/opt/brokkrmedia/data"><button type="button" id="browseButton" aria-controls="folderPicker" aria-expanded="false">Browse</button></div>
 <section id="folderPicker" hidden aria-label="Server folders">
