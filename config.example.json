@@ -1,7 +1,7 @@
 {
  "BaseDir":"/opt/brokkrmedia/data",
  "Listen":"127.0.0.1:8790",
- "Encoder":"auto",
+ "Encoder":"cpu",
  "Device":"/dev/dri/renderD128",
  "From":0,
  "Until":0,

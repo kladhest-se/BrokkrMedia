@@ -112,3 +112,19 @@ func TestDashboard(t *testing.T) {
 	post(`{"Op":"logout"}`, origin, c, 204)
 	post(`{"Op":"status"}`, origin, c, 401)
 }
+
+func TestNewWorkerEncodingDefaults(t *testing.T) {
+	t.Setenv("BROKKR_STATE", "")
+	for _, mode := range []string{"", "cpu", "vaapi", "auto"} {
+		w := Worker{Config: Config{Encoder: mode}}
+		w.loadDashboard()
+		device, preset := w.encodingSettings()
+		want := mode
+		if want == "" {
+			want = "cpu"
+		}
+		if device.Mode != want || preset != "veryfast" {
+			t.Fatalf("config %q got %q with %q", mode, device.Mode, preset)
+		}
+	}
+}

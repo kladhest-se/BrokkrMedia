@@ -13,7 +13,7 @@ sudo /usr/local/sbin/brokkrmediactl check
 
 Set Listen to the host's LAN IP with port 8790. The loopback default prevents remote access. Allow TCP 8790 only from authorized clients and admin devices. For external libraries, add aliases and paths such as `"Roots":{"shared":{"tv":"/srv/tv"}}`. Remove unused entries. Source folders require only read and directory traversal access. Each alias must match a folder under the client media root. Allow room for one converted file in the data directory and space for both versions on the client. The client app needs write and hard link support.
 
-Check the encoder list and both VAAPI test results. Auto tries GPU encoding then CPU fallback. Decoding uses CPU. Set Encoder to cpu for software encoding or vaapi to prefer the GPU. GPU failures and invalid output trigger one CPU retry. If adding another GPU, identify its render node, set Device and pass the same path to brokkrmediactl check as an extra argument.
+Check the encoder list and both VAAPI test results. New installations use CPU only with the veryfast preset. Auto tries GPU encoding then CPU fallback. Decoding uses CPU. Set Encoder to cpu for software encoding or vaapi to prefer the GPU. GPU failures and invalid output trigger one CPU retry. If adding another GPU, identify its render node, set Device and pass the same path to brokkrmediactl check as an extra argument.
 
 From and Until are local whole hours, equal for all day. Conversion hours apply when a conversion or benchmark starts. Scans may run at any hour. Restart after config changes.
 

@@ -81,6 +81,11 @@ func (w *Worker) loadDashboard() {
 	if w.BaseDir != "" {
 		d.queueFile = filepath.Join(w.BaseDir, "queue", "waiting.json")
 	}
+	// Seed new workers before loading any saved device and preset.
+	if w.Encoder == "" || w.Encoder == "cpu" {
+		d.Accelerator = "cpu"
+	}
+	d.CPUPreset = "veryfast"
 	d.ReserveGiB = 5
 	d.Parallel = 1
 	d.From, d.Until = w.From, w.Until
