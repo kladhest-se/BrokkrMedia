@@ -72,7 +72,7 @@
 <article class="row"><div><b>YouTube benchmark delay</b><span id="delaySummary"></span></div><button data-edit="ytTiming" aria-label="Edit YouTube benchmark delay">Edit</button></article>
 </div>
 <div role="tabpanel" hidden id="workersPanel" aria-labelledby="workersTab">
-<article class="row"><div><b>Transcoding device</b><span id="gpuSummary"></span><span id="workerBuild"></span><a href="https://github.com/kladhest-se/BrokkrMedia/commits/main/" target="_blank" rel="noopener">View updates</a><details><summary>Benchmark history</summary><div id="benchHistory"></div></details></div><button data-edit="deviceForm" aria-label="Edit transcoding device">Edit</button></article>
+<article class="row"><div><b>Transcoding device</b><span id="gpuSummary"></span><span id="verifySummary"></span><span id="workerBuild"></span><a href="https://github.com/kladhest-se/BrokkrMedia/commits/main/" target="_blank" rel="noopener">View updates</a><details><summary>Benchmark history</summary><div id="benchHistory"></div></details></div><button data-edit="deviceForm" aria-label="Edit transcoding device">Edit</button></article>
 
 <article class="row"><div><b>Parallel jobs</b><span id="limitSummary"></span></div><button data-edit="limits" aria-label="Edit parallel jobs">Edit</button></article>
 <article class="row"><div><b>Conversion hours</b><span id="hoursSummary"></span></div><button data-edit="schedule" aria-label="Edit conversion hours">Edit</button></article>
@@ -90,6 +90,8 @@
 <div class="drawerBody">
 <form id="deviceForm" hidden><label>Device<select id="gpuChoice"></select></label>
 <label>CPU encoding preset<select id="cpuPreset"><option value="ultrafast">Ultrafast</option><option value="superfast">Superfast</option><option value="veryfast">Veryfast (default)</option><option value="faster">Faster</option><option value="fast">Fast</option><option value="medium">Medium</option></select></label>
+<label>Verification<select id="verifyMode"><option value="cpu">Full CPU (default)</option><option value="hardware">GPU video + CPU audio</option><option value="quick">Quick · first 30 seconds</option><option value="off">Disabled</option></select></label>
+<small id="verifyHint"></small>
 </form>
 <form id="permissionForm" hidden>
 <label>Set shared output permissions<select id="setPermissions"><option value="off">Disabled</option><option value="on">Enabled</option></select></label>

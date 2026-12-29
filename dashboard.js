@@ -47,7 +47,8 @@ function hostMeters(x){
  if(!cards.length)meter('GPU',null)
 }
 function jobMetrics(info,j){
- const s=j.Encoding
+ const verifying=j.Detail?.startsWith('Verifying video and audio')
+ const s=verifying?j.Verification:j.Encoding
  const grid=element('div','')
  grid.className='jobMetrics'
  function stat(label,value){
@@ -57,19 +58,20 @@ function jobMetrics(info,j){
  }
  if(j.Size>0)stat('Source',fileSize(j.Size))
  if(j.Output>0)stat('Output',fileSize(j.Output))
- else if(s?.Bytes>0)stat('Written',fileSize(s.Bytes))
+ else if(j.Encoding?.Bytes>0)stat('Written',fileSize(j.Encoding.Bytes))
  if(j.Started)stat(j.Finished?'Elapsed time':'Elapsed',clockSpan((j.Finished||serverTime)-j.Started))
  if(s){
-  stat('Video encoder',s.Encoder+(s.Fallback?' · CPU fallback':''))
+  if(verifying)stat('Verifier',s.Verifier||'CPU')
+  else stat('Video encoder',s.Encoder+(s.Fallback?' · CPU fallback':''))
   if(s.Engines?.Available){
    stat('GPU encode',s.Engines.Encode+'%')
    stat('GPU decode',s.Engines.Decode+'%')
   }
-  stat('Video time',clockSpan(s.Position)+' / '+clockSpan(s.Duration))
+  stat(verifying?'Verified':'Video time',clockSpan(s.Position)+' / '+clockSpan(s.Duration))
   if(s.FPS>0)stat('Frame rate',s.FPS.toFixed(1)+' fps')
   if(s.Speed>0){
    stat('Speed',s.Speed.toFixed(2)+'×')
-   if(j.State==='Encoding'&&!j.Detail?.startsWith('Verifying')&&s.Position>0&&s.Duration>s.Position)stat('Est. remaining',clockSpan((s.Duration-s.Position)/s.Speed))
+   if(j.State==='Encoding'&&s.Position>0&&s.Duration>s.Position)stat('Est. remaining',clockSpan((s.Duration-s.Position)/s.Speed))
   }
  }
  if(grid.childElementCount)info.append(grid)
@@ -80,7 +82,9 @@ function jobs(target,items,empty,history=false){
  if(!items?.length){list.append(line(empty,''));return}
  for(const j of items){
   const verifying=j.State==='Encoding'&&j.Detail?.startsWith('Verifying video and audio')
-  const detail=[jobClients[j.Client]?.Name||j.Client,j.Op,verifying?'':j.State,j.Detail]
+  const enc=j.Encoding?.Encoder||''
+  const device=/vaapi/.test(enc)?'GPU (VAAPI)':/nvenc/.test(enc)?'GPU (NVENC)':enc==='copy'?'Stream copy':enc?'CPU':''
+  const detail=[jobClients[j.Client]?.Name||j.Client,j.Op,verifying?'Verifying':j.State,verifying?j.Verification?.Verifier:j.State==='Encoding'?device:'',verifying?j.Detail.split('·').pop().trim():j.Detail]
   if(j.State!=='Encoding'&&j.Size>0)detail.push(fileSize(j.Size))
   if(j.Output>0)detail.push('Output '+fileSize(j.Output))
   if(j.Finished&&j.Started)detail.push(clockSpan(j.Finished-j.Started))
@@ -155,6 +159,7 @@ function render(x){
  $('storageSummary').textContent=settings.base||'Individual paths'
  settings.cards=x.Cards||[]
  $('gpuSummary').textContent=(x.Selected||'Server default')+(q.Accelerator==='cpu'?' · '+(q.CPUPreset||'veryfast'):'')
+ $('verifySummary').textContent='Verification · '+({hardware:'GPU with CPU fallback',quick:'Quick CPU',off:'Disabled'}[q.VerifyMode]||'Full CPU')
  $('workerBuild').textContent=[x.Version,x.Free&&fileSize(x.Free)+' free'].filter(Boolean).join(' · ')
  $('benchHistory').replaceChildren(...(q.Benchmarks||[]).map(b=>element('p',[new Date(b.At*1000).toLocaleString(),b.Device,b.Stage,...(b.Results||[])].join(' · '))))
  if(q.Limits?.Maintenance)$('state').textContent='Maintenance'
@@ -448,6 +453,13 @@ document.querySelectorAll('[data-edit]').forEach(button=>button.onclick=()=>{
  const id=button.dataset.edit
  for(const key of Object.keys(titles))$(key).hidden=key!==id
  if(id==='deviceForm'){
+  $('verifyMode').value=settings.VerifyMode||'cpu'
+  $('verifyMode').onchange=()=>{
+   const hint={hardware:'Falls back to full CPU verification.',quick:'Later errors can go undetected.',off:'Only metadata and transfer checks remain.'}[$('verifyMode').value]
+   $('verifyHint').hidden=!hint
+   $('verifyHint').textContent=hint||''
+  }
+  $('verifyMode').onchange()
   $('cpuPreset').value=settings.CPUPreset||'veryfast'
   $('gpuChoice').replaceChildren(...settings.cards.map(card=>{
    const backend=card.ID&&card.ID!=='cpu'?' · '+card.Mode.toUpperCase():''
@@ -558,7 +570,7 @@ function previewWorker(){
 $('dataDirectory').oninput=previewWorker
 $('storageForm').onsubmit=e=>{e.preventDefault();saveSetting('storage',{Path:$('dataDirectory').value.trim()})}
 $('schedule').onsubmit=e=>{e.preventDefault();saveSetting('schedule',{From:+$('from').value,Until:+$('until').value})}
-$('deviceForm').onsubmit=e=>{e.preventDefault();saveSetting('accelerator',{ID:$('gpuChoice').value,CPUPreset:$('cpuPreset').value})}
+$('deviceForm').onsubmit=e=>{e.preventDefault();saveSetting('accelerator',{ID:$('gpuChoice').value,CPUPreset:$('cpuPreset').value,VerifyMode:$('verifyMode').value})}
 $('ytTiming').onsubmit=e=>{e.preventDefault();saveSetting('youtubeDelay',{YouTubeDelay:+$('ytDelay').value})}
  $('limits').onsubmit=e=>{e.preventDefault();saveSetting('parallel',{Parallel:+$('parallel').value,Limits:{Cores:+$('cores').value,ClientSlots:+$('clientSlots').value,ProtectPlex:$('protectPlex').checked,HardwareDecode:$('hardwareDecode').checked,Maintenance:$('maintenance').checked}})}
 $('changePassword').onsubmit=e=>{

@@ -106,3 +106,40 @@ func TestSplitDecoderWarning(t *testing.T) {
 		t.Fatal("missed decoder warning")
 	}
 }
+
+func TestVerificationModes(t *testing.T) {
+	ff, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip(err)
+	}
+	dir := t.TempDir()
+	t.Setenv("BROKKR_TOOLS", dir)
+	if err = os.Symlink(ff, filepath.Join(dir, "ffmpeg")); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "sample.mp4")
+	if b, err := exec.Command(ff, "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=64x64:rate=5", "-t", "34", "-c:v", "libx264", path).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, b)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	for _, tc := range []struct {
+		mode, label string
+		seconds     float64
+	}{
+		{"", "CPU", 34}, {"cpu", "CPU", 34}, {"quick", "CPU · Quick", 30}, {"off", "", 0}, {"hardware", "CPU fallback", 34},
+	} {
+		t.Run("mode-"+tc.mode, func(t *testing.T) {
+			var last encodeStats
+			var triedGPU bool
+			send := func(r result) { last = *r.Progress; triedGPU = triedGPU || strings.HasPrefix(last.Verifier, "GPU") }
+			err := verifyOutput(context.Background(), f, 34, send, tc.mode, accelerator{Mode: "vaapi", Device: filepath.Join(dir, "missing")}, nil)
+			if err != nil || last.Verifier != tc.label || last.Duration != tc.seconds || last.Position < tc.seconds-1 || triedGPU != (tc.mode == "hardware") {
+				t.Fatalf("%+v %v", last, err)
+			}
+		})
+	}
+}

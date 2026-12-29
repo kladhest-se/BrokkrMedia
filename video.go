@@ -243,6 +243,9 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 	limits := w.resources()
 	ctx = resourcesContext(ctx, limits)
 	target, preset := w.encodingSettings()
+	w.ui.Lock()
+	mode := w.ui.VerifyMode
+	w.ui.Unlock()
 	setPreset(args, preset)
 	hw := target.hardware(args)
 	if q.Output != nil {
@@ -297,7 +300,7 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 			output.Close()
 			return errors.New("Cannot save completed encode")
 		}
-		if err := verifyDecode(ctx, output, dst.duration(), send); err != nil {
+		if err := verifyOutput(ctx, output, dst.duration(), send, mode, target, q.events); err != nil {
 			if q.attempt != nil && ctx.Err() == nil {
 				removeCheckpoint(q.attempt.path)
 			}
@@ -379,6 +382,7 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 
 // FFmpeg writes key=value blocks terminated by progress=continue or end.
 type encodeStats struct {
+	Verifier                       string `json:",omitempty"`
 	Engines                        *engineLoad
 	HardwareDecode                 bool
 	Encoder                        string

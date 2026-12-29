@@ -30,12 +30,14 @@ var script []byte
 var style []byte
 
 type entry struct {
+	Verification                          *encodeStats `json:",omitempty"`
 	Encoding                              *encodeStats `json:",omitempty"`
 	ID, Client, File, Op, State, Detail   string
 	Percent                               int
 	Seen, Started, Finished, Size, Output int64
 }
 type ledger struct {
+	VerifyMode string
 	Limits     limits
 	Benchmarks []benchmarkRecord
 	// Job keys include the authenticated client. Keep a one-shot reply across restarts.
@@ -253,6 +255,12 @@ func (d *dashboard) progress(j *entry, x result) {
 		return
 	}
 	j.State = x.State
+	if x.State == "Encoding" {
+		j.Verification = x.Progress
+		if x.metrics != nil {
+			j.Verification = nil
+		}
+	}
 	if x.metrics != nil {
 		j.Encoding = x.metrics
 	}
@@ -381,6 +389,7 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		Secret                                                                                            string
 		IncludeLogs                                                                                       bool
 		Limits                                                                                            limits
+		VerifyMode                                                                                        string
 		CPUPreset                                                                                         string
 		Op, ID, Name, Access, Username, Password, NewPassword, Digest, Root, Path, Filter, Search, Period string
 		YouTube                                                                                           bool
@@ -590,6 +599,13 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 			http.Error(out, "Choose an available encoder.", 400)
 			return
 		}
+		switch input.VerifyMode {
+		case "", "cpu", "hardware", "quick", "off":
+		default:
+			http.Error(out, "Unknown verification mode", 400)
+			return
+		}
+		oldMode := d.VerifyMode
 		oldPreset := d.CPUPreset
 		if input.CPUPreset != "" {
 			if !validPreset(input.CPUPreset) {
@@ -598,10 +614,14 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 			}
 			d.CPUPreset = input.CPUPreset
 		}
+		if input.VerifyMode != "" {
+			d.VerifyMode = input.VerifyMode
+		}
 		old := d.Accelerator
 		d.Accelerator = input.ID
 		if d.saveState() != nil {
 			d.Accelerator = old
+			d.VerifyMode = oldMode
 			d.CPUPreset = oldPreset
 			http.Error(out, "Cannot save encoder choice.", 500)
 			return

@@ -56,13 +56,62 @@ func (l *decodeLog) Write(p []byte) (int, error) {
 }
 
 func verifyDecode(ctx context.Context, f *os.File, duration float64, send func(result)) error {
+	return decodePass(ctx, f, duration, send, "CPU", accelerator{})
+}
+
+// Retry verification against the same output before considering a new encode.
+func verifyOutput(ctx context.Context, f *os.File, duration float64, send func(result), mode string, device accelerator, events *jobEvents) error {
+	switch mode {
+	case "off":
+		events.write("INFO", "Decode verification disabled")
+		return ctx.Err()
+	case "quick":
+		events.write("INFO", "Quick CPU verification")
+		return decodePass(ctx, f, min(duration, 30), send, "CPU · Quick", accelerator{})
+	case "hardware":
+		if device.Mode == "vaapi" || device.Mode == "nvenc" {
+			label := "GPU (VAAPI)"
+			if device.Mode == "nvenc" {
+				label = "GPU (NVDEC)"
+			}
+			events.write("INFO", "Verifying video on "+label+" and audio on CPU")
+			err := decodePass(ctx, f, duration, send, label, device)
+			if err == nil || ctx.Err() != nil {
+				return err
+			}
+		}
+		events.write("WARN", "GPU verification unavailable or failed · checking the same output on CPU")
+		return decodePass(ctx, f, duration, send, "CPU fallback", accelerator{})
+	default:
+		events.write("INFO", "Full CPU verification")
+		return verifyDecode(ctx, f, duration, send)
+	}
+}
+
+func decodePass(ctx context.Context, f *os.File, duration float64, send func(result), label string, device accelerator) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if duration <= 0 {
+		return errors.New("Invalid verification duration")
+	}
 	if _, err := f.Seek(0, 0); err != nil {
 		return errors.New("Cannot rewind output")
 	}
 	args := []string{"-nostdin", "-hide_banner", "-nostats", "-v", "level+warning", "-xerror", "-err_detect", "explode", "-progress", "pipe:1"}
+	switch device.Mode {
+	case "vaapi":
+		args = append(args, "-hwaccel", "vaapi", "-hwaccel_device", device.Device, "-hwaccel_output_format", "vaapi")
+	case "nvenc":
+		args = append(args, "-hwaccel", "cuda", "-hwaccel_device", "0", "-hwaccel_output_format", "cuda")
+	}
 	args = append(args, sourceArgs()...)
+	if label == "CPU · Quick" {
+		args = append(args, "-t", "30")
+	}
 	args = append(args, "-map", "0:v:0", "-map", "0:a:0?", "-f", "null", "-")
 	cmd := exec.CommandContext(ctx, mediaTool("ffmpeg"), args...)
+	device.configure(cmd)
 	cmd.ExtraFiles = []*os.File{f}
 	var log decodeLog
 	cmd.Stderr = &log
@@ -71,7 +120,14 @@ func verifyDecode(ctx context.Context, f *os.File, duration float64, send func(r
 		return errors.New("Cannot start FFmpeg verification")
 	}
 	defer manageProcess(ctx, cmd.Process.Pid, nil)()
-	stats := encodeStats{Duration: duration}
+	stats := encodeStats{Duration: duration, Verifier: label}
+	report := func() {
+		if send != nil {
+			snapshot := stats
+			send(result{Progress: &snapshot, State: "Encoding", Percent: 99, Detail: fmt.Sprintf("Verifying video and audio · %.0f%%", 100*stats.Position/duration)})
+		}
+	}
+	report()
 	scanner := bufio.NewScanner(pipe)
 	frames := false
 	for scanner.Scan() {
@@ -80,9 +136,8 @@ func verifyDecode(ctx context.Context, f *os.File, duration float64, send func(r
 			n, _ := strconv.Atoi(strings.TrimSpace(line[6:]))
 			frames = n > 0
 		}
-		if stats.read(line) && send != nil {
-			snapshot := stats
-			send(result{Progress: &snapshot, State: "Encoding", Percent: 99, Detail: fmt.Sprintf("Verifying video and audio · %.0f%%", 100*stats.Position/duration)})
+		if stats.read(line) {
+			report()
 		}
 	}
 	if scanner.Err() != nil {
