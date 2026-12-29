@@ -89,6 +89,7 @@
 <div class="row"><h2 id="drawerTitle"></h2><button id="closeDrawer" aria-label="Close editor">×</button></div>
 <div class="drawerBody">
 <form id="deviceForm" hidden><label>Device<select id="gpuChoice"></select></label>
+<small id="amdHint" hidden>AMD HEVC compatibility mode uses one-second keyframes. Standard quality targets 20.121 Mbps at 1080p and 30 Mbps at 2160p. Output may be larger than the source.</small>
 <label>CPU encoding preset<select id="cpuPreset"><option value="ultrafast">Ultrafast</option><option value="superfast">Superfast</option><option value="veryfast">Veryfast (default)</option><option value="faster">Faster</option><option value="fast">Fast</option><option value="medium">Medium</option></select></label>
 <label>Verification<select id="verifyMode"><option value="cpu">Full CPU (default)</option><option value="hardware">GPU video + CPU audio</option><option value="quick">Quick · first 30 seconds</option><option value="off">Disabled</option></select></label>
 <small id="verifyHint"></small>

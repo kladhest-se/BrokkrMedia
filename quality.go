@@ -42,6 +42,7 @@ func setPreset(args []string, preset string) {
 type decodeLog struct {
 	tail    string
 	invalid bool
+	reason  string
 }
 
 func (l *decodeLog) Write(p []byte) (int, error) {
@@ -49,9 +50,18 @@ func (l *decodeLog) Write(p []byte) (int, error) {
 	for _, marker := range []string{"[error]", "[fatal]", "[panic]", "CABAC_MAX_BIN", "corrupt decoded frame"} {
 		if strings.Contains(s, marker) {
 			l.invalid = true
+			if l.reason == "" {
+				l.reason = "FFmpeg " + marker
+			}
 		}
 	}
-	l.tail = s[max(0, len(s)-32):]
+	// Report recognized diagnostics only. Raw stderr can include private paths.
+	for _, reason := range []string{"CABAC_MAX_BIN", "cu_qp_delta", "corrupt decoded frame", "Invalid data found when processing input", "Error while decoding", "Input/output error", "No space left on device"} {
+		if strings.Contains(s, reason) && (l.reason == "" || strings.HasPrefix(l.reason, "FFmpeg ")) {
+			l.reason = reason
+		}
+	}
+	l.tail = s[max(0, len(s)-64):]
 	return len(p), nil
 }
 
@@ -144,7 +154,23 @@ func decodePass(ctx context.Context, f *os.File, duration float64, send func(res
 		pipe.Close()
 	}
 	if err := cmd.Wait(); err != nil || scanner.Err() != nil || log.invalid || !frames || stats.Position <= 0 || stats.Position+2 < duration {
-		return errors.New("Output failed full FFmpeg decode verification")
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		reason := log.reason
+		if reason == "" {
+			switch {
+			case err != nil:
+				reason = err.Error()
+			case scanner.Err() != nil:
+				reason = "progress read failed"
+			case !frames:
+				reason = "no video frames decoded"
+			default:
+				reason = "incomplete stream"
+			}
+		}
+		return fmt.Errorf("FFmpeg verification failed (%s, %.1f/%.1f s) · %s", label, stats.Position, duration, reason)
 	}
 	return ctx.Err()
 }

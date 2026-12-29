@@ -58,9 +58,9 @@ func (w *Worker) runBenchmark(ctx context.Context, base, path string, youtube bo
 		d.persist()
 		d.Unlock()
 	}()
-	run := func(label string, f *os.File, args []string, seconds float64) {
+	run := func(label string, f *os.File, args []string, seconds float64, height int) {
 		setPreset(args, preset)
-		hw := target.hardware(args)
+		hw := target.hardwareFor(args, height, 23)
 		for _, gpu := range []bool{true, false} {
 			if ctx.Err() != nil || gpu && target.Mode == "cpu" || !gpu && (target.Mode == "vaapi" || target.Mode == "nvenc") {
 				continue
@@ -70,6 +70,9 @@ func (w *Worker) runBenchmark(ctx context.Context, base, path string, youtube bo
 			if gpu {
 				device = target
 				opts, mode = hw, "VAAPI"
+				if desc := amdDescription(hw); desc != "" {
+					mode = desc
+				}
 				if device.Mode == "nvenc" {
 					mode = "NVENC"
 				}
@@ -105,7 +108,7 @@ func (w *Worker) runBenchmark(ctx context.Context, base, path string, youtube bo
 		x := info{Streams: []stream{{Type: "video", Codec: "rawvideo", Pix: "yuv420p", Width: width, Height: height}}}
 		x.Format.Duration = "30"
 		_, args := plan(x, "")
-		run(fmt.Sprintf("Generated %dp %s · 30 fps", height, codec), nil, args, 30)
+		run(fmt.Sprintf("Generated %dp %s · 30 fps", height, codec), nil, args, 30, height)
 	}
 	unavailable := func(msg string) {
 		if ctx.Err() != nil {
@@ -176,7 +179,7 @@ func (w *Worker) runBenchmark(ctx context.Context, base, path string, youtube bo
 		base, path = dir, name
 	}
 	if path != "" {
-		f, args, label, seconds := sample(ctx, base, path)
+		f, args, label, seconds, height := sample(ctx, base, path)
 		if f == nil {
 			unavailable(label)
 			return
@@ -186,7 +189,7 @@ func (w *Worker) runBenchmark(ctx context.Context, base, path string, youtube bo
 			unavailable("Downloaded clip too short for a reliable test.")
 			return
 		}
-		run(label, f, args, seconds)
+		run(label, f, args, seconds, height)
 		return
 	}
 	expected = 2
@@ -194,35 +197,35 @@ func (w *Worker) runBenchmark(ctx context.Context, base, path string, youtube bo
 	generated(3840, 2160, "HEVC")
 }
 
-func sample(ctx context.Context, base, path string) (*os.File, []string, string, float64) {
+func sample(ctx context.Context, base, path string) (*os.File, []string, string, float64, int) {
 	fail := "Choose a readable video inside the selected media folder."
 	if !filepath.IsAbs(base) || !filepath.IsLocal(path) {
-		return nil, nil, fail, 0
+		return nil, nil, fail, 0, 0
 	}
 	root, e := os.OpenRoot(base)
 	if e != nil {
-		return nil, nil, fail, 0
+		return nil, nil, fail, 0, 0
 	}
 	defer root.Close()
 	st, e := root.Lstat(path)
 	if e != nil || !st.Mode().IsRegular() {
-		return nil, nil, fail, 0
+		return nil, nil, fail, 0, 0
 	}
 	f, e := root.Open(path)
 	if e != nil {
-		return nil, nil, fail, 0
+		return nil, nil, fail, 0, 0
 	}
 	x, e := probe(ctx, f)
 	if e != nil {
 		f.Close()
-		return nil, nil, "Cannot probe this file. Check ffprobe and file access.", 0
+		return nil, nil, "Cannot probe this file. Check ffprobe and file access.", 0, 0
 	}
 	res, args := plan(x, path)
 	if args == nil || hardware(args) == nil {
 		f.Close()
-		return nil, nil, res.Detail + ". Choose an SDR file requiring video encoding.", 0
+		return nil, nil, res.Detail + ". Choose an SDR file requiring video encoding.", 0, 0
 	}
-	return f, args, res.Detail, min(30, x.duration())
+	return f, args, res.Detail, min(30, x.duration()), res.Height
 }
 
 func (w *Worker) measure(ctx context.Context, f *os.File, args []string, device accelerator, seconds float64) (string, bool) {
@@ -266,8 +269,8 @@ func (w *Worker) measure(ctx context.Context, f *os.File, args []string, device 
 	if e != nil || v.Width <= 0 || x.duration() < seconds*0.95 || x.duration() > 31 {
 		return "Incomplete or unreadable test output.", false
 	}
-	if verifyDecode(ctx, out, x.duration(), nil) != nil {
-		return "Output failed full decode verification.", false
+	if err := verifyDecode(ctx, out, x.duration(), nil); err != nil {
+		return err.Error(), false
 	}
 	speed := x.duration() / elapsed
 	fps := ""

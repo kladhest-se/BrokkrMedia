@@ -32,7 +32,7 @@ func TestVerifiedFallback(t *testing.T) {
 	// Simulate VAAPI on CPU-only hosts. Both encodes produce real MP4s.
 	script := `#!/bin/sh
  case " $* " in
- *" -vaapi_device "*)
+ *" -init_hw_device "*" -b:v 9000k "*)
   echo gpu >> "$BROKKR_TOOLS/attempts"
   if [ "$MODE" = "encode" ]; then exit 1; fi
   for last do :; done
@@ -61,6 +61,7 @@ func TestVerifiedFallback(t *testing.T) {
 			}
 			defer f.Close()
 			w := Worker{Config: Config{Encoder: "vaapi", Device: "simulated", WorkDir: dir}}
+			w.cards = []accelerator{{Mode: "vaapi", AMD: true, Device: "simulated", Available: true}}
 			o := &outputSpec{Container: "mp4"}
 			o.Video.Codec = "hevc"
 			o.Video.Tag = "hvc1"
@@ -102,7 +103,7 @@ func TestSplitDecoderWarning(t *testing.T) {
 	var l decodeLog
 	l.Write([]byte("[hevc] CABAC_"))
 	l.Write([]byte("MAX_BIN : 28"))
-	if !l.invalid {
+	if !l.invalid || l.reason != "CABAC_MAX_BIN" {
 		t.Fatal("missed decoder warning")
 	}
 }
@@ -141,5 +142,39 @@ func TestVerificationModes(t *testing.T) {
 				t.Fatalf("%+v %v", last, err)
 			}
 		})
+	}
+}
+
+func TestAMDCompatibility(t *testing.T) {
+	a := accelerator{ID: "drm:test", AMD: true, Mode: "vaapi", Available: true, Device: "/dev/dri/renderD128"}
+	args := []string{"-tag:v", "hvc1", "-c:v", "libx265", "-crf", "23", "-c:a", "aac", "-b:a", "192k"}
+	for h, rate := range map[int]string{720: "9000k", 1080: "20121k", 1440: "25000k", 2160: "30000k"} {
+		hw := a.hardwareFor(args, h, 23)
+		cmd := strings.Join(hw, " ")
+		for _, part := range []string{"-tag:v hvc1", "-c:v hevc_vaapi", "-b:v " + rate + " -maxrate " + rate, "-bsf:v extract_extradata", "-sei:v -a53_cc", "-force_key_frames expr:gte(t,n_forced*1)", "-c:a aac -b:a 192k"} {
+			if !strings.Contains(cmd, part) {
+				t.Fatalf("missing %s in %s", part, cmd)
+			}
+		}
+		if strings.Contains(cmd, "-qp") || amdDescription(hw) == "" || amdRate(h, 28) >= amdRate(h, 23) {
+			t.Fatal(cmd)
+		}
+	}
+	if !strings.Contains(strings.Join(a.hardwareFor(args, 2160, 23), " "), "-bufsize 60000k") {
+		t.Fatal("4K buffer")
+	}
+	if !strings.Contains(strings.Join(a.video("h264", 1080, 23), " "), "-qp 23") {
+		t.Fatal("changed AVC")
+	}
+	intel := a
+	intel.AMD = false
+	if !strings.Contains(strings.Join(intel.hardwareFor(args, 2160, 23), " "), "-qp 23") {
+		t.Fatal("changed Intel")
+	}
+	t.Setenv("BROKKR_STATE", "")
+	w := Worker{Config: Config{Device: a.Device}, cards: []accelerator{a}}
+	w.loadDashboard()
+	if card, preset := w.encodingSettings(); !card.AMD || preset != "veryfast" {
+		t.Fatal(card, preset)
 	}
 }

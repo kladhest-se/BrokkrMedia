@@ -94,7 +94,19 @@ func (j *jobEvents) write(level, message string) {
 	e.Level, e.Message = level, message
 	j.log.record(e)
 }
+func amdDescription(args []string) string {
+	for i, v := range args {
+		if v == "-b:v" && i+1 < len(args) {
+			return "AMD VAAPI HEVC · " + args[i+1] + "bit/s · 1s keyframes"
+		}
+	}
+	return ""
+}
 func (j *jobEvents) encoding(args []string) {
+	if desc := amdDescription(args); desc != "" {
+		j.write("INFO", "Transcoding started encoder=hevc_vaapi · "+desc)
+		return
+	}
 	for i, arg := range args {
 		if arg == "-c:v" && i+1 < len(args) {
 			j.write("INFO", fmt.Sprintf("Transcoding started encoder=%s", args[i+1]))

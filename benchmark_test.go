@@ -57,7 +57,7 @@ func TestSampleBenchmark(t *testing.T) {
 	if files, _ := os.ReadDir(dir); len(files) != 1 {
 		t.Fatal(files)
 	}
-	if f, _, _, _ := sample(context.Background(), dir, "../input.mkv"); f != nil {
+	if f, _, _, _, _ := sample(context.Background(), dir, "../input.mkv"); f != nil {
 		t.Fatal("escaped")
 	}
 }

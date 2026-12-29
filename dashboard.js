@@ -158,7 +158,7 @@ function render(x){
  settings.base=x.StorageRoot||''
  $('storageSummary').textContent=settings.base||'Individual paths'
  settings.cards=x.Cards||[]
- $('gpuSummary').textContent=(x.Selected||'Server default')+(q.Accelerator==='cpu'?' · '+(q.CPUPreset||'veryfast'):'')
+ $('gpuSummary').textContent=(x.Selected||'Server default')+(x.Cards?.find(a=>a.ID===q.Accelerator)?.AMD?' · HEVC compatibility':'')+(q.Accelerator==='cpu'?' · '+(q.CPUPreset||'veryfast'):'')
  $('verifySummary').textContent='Verification · '+({hardware:'GPU with CPU fallback',quick:'Quick CPU',off:'Disabled'}[q.VerifyMode]||'Full CPU')
  $('workerBuild').textContent=[x.Version,x.Free&&fileSize(x.Free)+' free'].filter(Boolean).join(' · ')
  $('benchHistory').replaceChildren(...(q.Benchmarks||[]).map(b=>element('p',[new Date(b.At*1000).toLocaleString(),b.Device,b.Stage,...(b.Results||[])].join(' · '))))
@@ -447,7 +447,9 @@ $('authMode').onchange=()=>{
  $('accessHelp').textContent=off?'Anyone who can reach the dashboard can view paths, manage jobs and change settings. Only use this on a trusted network.':'Sign in with the admin account to access the dashboard.'
 }
 $('gpuChoice').onchange=()=>{
- $('cpuPreset').closest('label').hidden=$('gpuChoice').value!=='cpu'
+ const card=settings.cards.find(c=>c.ID===$('gpuChoice').value)
+ $('amdHint').hidden=!card?.AMD
+ $('cpuPreset').closest('label').firstChild.textContent=card?.ID==='cpu'||card?.Mode==='cpu'?'CPU encoding preset':'CPU fallback preset'
 }
 document.querySelectorAll('[data-edit]').forEach(button=>button.onclick=()=>{
  const id=button.dataset.edit

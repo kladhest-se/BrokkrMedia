@@ -14,6 +14,7 @@ import (
 
 type accelerator struct {
 	decode                  bool
+	AMD                     bool
 	ID, Label, Mode, Device string
 	Available               bool
 	sensor                  string
@@ -45,7 +46,7 @@ func drmDevices(root string) []accelerator {
 			brand = "DRM"
 		}
 		slot := filepath.Base(base)
-		devices = append(devices, accelerator{ID: "drm:" + slot, Label: brand + " · " + slot + " · " + node, Mode: "vaapi", Device: "/dev/dri/" + node, sensor: filepath.Join(base, "gpu_busy_percent")})
+		devices = append(devices, accelerator{AMD: vendor == "0x1002", ID: "drm:" + slot, Label: brand + " · " + slot + " · " + node, Mode: "vaapi", Device: "/dev/dri/" + node, sensor: filepath.Join(base, "gpu_busy_percent")})
 	}
 	return devices
 }
@@ -87,6 +88,9 @@ func (a accelerator) input() []string {
 	if a.Mode == "nvenc" || a.Mode == "cpu" {
 		return nil
 	}
+	if a.AMD {
+		return []string{"-init_hw_device", "vaapi=vaapi:" + a.Device, "-filter_hw_device", "vaapi"}
+	}
 	return []string{"-vaapi_device", a.Device}
 }
 func (a accelerator) configure(cmd *exec.Cmd) {
@@ -94,7 +98,30 @@ func (a accelerator) configure(cmd *exec.Cmd) {
 		cmd.Env = append(os.Environ(), "CUDA_VISIBLE_DEVICES="+a.Device)
 	}
 }
-func (a accelerator) video(codec string) []string {
+
+// Match the validated 1080p and 2160p rates at the standard quality of 23.
+// Preserve the ordering of custom quality and compact profiles.
+func amdRate(height, quality int) int {
+	rate := 30000
+	switch {
+	case height <= 720:
+		rate = 9000
+	case height <= 1080:
+		rate = 20121
+	case height <= 1440:
+		rate = 25000
+	}
+	if quality == 0 {
+		quality = 23
+	}
+	return rate * (35 - quality) / 12
+}
+func (a accelerator) video(codec string, height, quality int) []string {
+	if a.AMD && a.Mode != "cpu" && codec == "hevc" {
+		rate := amdRate(height, quality)
+		kb := strconv.Itoa(rate) + "k"
+		return []string{"-vf", "format=nv12,hwupload", "-c:v", "hevc_vaapi", "-b:v", kb, "-maxrate", kb, "-bufsize", strconv.Itoa(rate*2) + "k", "-bsf:v", "extract_extradata", "-sei:v", "-a53_cc", "-force_key_frames", "expr:gte(t,n_forced*1)"}
+	}
 	if a.Mode == "nvenc" {
 		return []string{"-pix_fmt", "yuv420p", "-c:v", codec + "_nvenc", "-gpu", "0", "-rc", "constqp", "-qp", "23"}
 	}
@@ -104,7 +131,7 @@ func (a accelerator) video(codec string) []string {
 func (a accelerator) probe(ctx context.Context) bool {
 	for _, codec := range []string{"h264", "hevc"} {
 		args := append(a.input(), "-f", "lavfi", "-i", "color=size=640x480", "-frames:v", "1")
-		args = append(args, a.video(codec)...)
+		args = append(args, a.video(codec, 480, 23)...)
 		cmd := exec.CommandContext(ctx, mediaTool("ffmpeg"), append(args, "-f", "null", "-")...)
 		a.configure(cmd)
 		if cmd.Run() != nil {
@@ -122,6 +149,10 @@ func (w *Worker) discover() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		card.Available = card.probe(ctx)
 		cancel()
+		if card.AMD && card.Device == w.Device && w.Encoder != "cpu" {
+			w.cards[0].AMD = true
+			w.cards[0].Label += " · AMD"
+		}
 		w.cards = append(w.cards, card)
 	}
 }

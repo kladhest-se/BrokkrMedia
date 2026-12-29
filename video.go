@@ -138,6 +138,9 @@ func plan(x info, path string) (result, []string) {
 }
 func hardware(args []string) []string { return accelerator{}.hardware(args) }
 func (a accelerator) hardware(args []string) []string {
+	return a.hardwareFor(args, 0, 23)
+}
+func (a accelerator) hardwareFor(args []string, height, quality int) []string {
 	for i, s := range args {
 		if s == "libx264" || s == "libx265" {
 			codec := "h264"
@@ -149,7 +152,7 @@ func (a accelerator) hardware(args []string) []string {
 				j++
 			}
 			out := append([]string{}, args[:i-1]...)
-			out = append(out, a.video(codec)...)
+			out = append(out, a.video(codec, height, quality)...)
 			return append(out, args[j:]...)
 		}
 	}
@@ -247,7 +250,11 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 	mode := w.ui.VerifyMode
 	w.ui.Unlock()
 	setPreset(args, preset)
-	hw := target.hardware(args)
+	quality := 23
+	if q.Output != nil {
+		quality = q.Output.Video.Quality
+	}
+	hw := target.hardwareFor(args, res.Height, quality)
 	if q.Output != nil {
 		for i, s := range hw {
 			if s == "-qp" {

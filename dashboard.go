@@ -82,6 +82,14 @@ func (w *Worker) loadDashboard() {
 	// Seed new workers before loading any saved device and preset.
 	if w.Encoder == "" || w.Encoder == "cpu" {
 		d.Accelerator = "cpu"
+		if w.Encoder == "" {
+			for _, card := range w.cards {
+				if card.AMD && card.ID != "" && card.Available && card.Device == w.Device {
+					d.Accelerator = card.ID
+					break
+				}
+			}
+		}
 	}
 	d.CPUPreset = "veryfast"
 	d.Parallel = 1
