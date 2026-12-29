@@ -114,7 +114,7 @@ function jobs(target,items,empty,history=false){
   function button(label,op){
    const b=element('button',label)
    if(op==='cancel')b.className='danger'
-   b.onclick=async()=>{if(op!=='cancel'||await ask('Cancel '+j.File+'? Retry from the client if needed.'))send(op,{ID:j.ID})}
+   b.onclick=async()=>{if(op!=='cancel'||await confirmCancellation(j))send(op,{ID:j.ID})}
    actions.append(b)
   }
   if(!history&&['Checking','Encoding','Waiting'].includes(j.State)){
@@ -512,9 +512,9 @@ document.querySelectorAll('[data-edit]').forEach(button=>button.onclick=()=>{
  $(id).querySelector('select,input:not([hidden])').focus()
 })
 function saving(value){
- for(const id of ['saveDrawer','cancelDrawer','closeDrawer'])$(id).disabled=value
+ for(const id of ['saveDrawer','actionDrawer','closeDrawer'])$(id).disabled=value
 }
-$('closeDrawer').onclick=$('cancelDrawer').onclick=()=>drawer.close()
+$('closeDrawer').onclick=$('actionDrawer').onclick=()=>drawer.close()
 drawer.oncancel=e=>{if($('saveDrawer').disabled)e.preventDefault()}
 drawer.onclose=()=>{closePicker();$('changePassword').reset()}
 let folderRequest
@@ -605,7 +605,7 @@ $('newer').onclick=()=>{if(!busy){offset=Math.max(0,offset-100);send('status')}}
 $('logout').onclick=()=>send('logout')
 for(const button of document.querySelectorAll('[data-clear-waiting]')){
  button.onclick=async()=>{
-  if(await ask('Clear all waiting scans and conversions for every client, including hidden results? Running jobs will continue. Media files and job history will be kept.'))send('clearWaiting')
+  if(await confirmCancellation())send('clearWaiting')
  }
 }
 $('pause').onclick=()=>send(paused?'resume':'pause')
@@ -729,6 +729,39 @@ function renderTestStats({Live:s,Running}) {
  box.append(title,bar('Encoding progress',percent),grid)
 }
 
+function confirmCancellation(job){
+ return confirmInDrawer(job?'Cancel job':'Clear waiting jobs',job?.File,job?
+  'This stops the selected job. You can retry it from the requesting client.':
+  'This cancels all waiting scans and conversions for every client, including hidden results. Running jobs will continue. Media files and job history will be kept.',
+  job?'Keep job':'Keep jobs',true)
+}
+function confirmInDrawer(action,subject,message,back='Cancel',danger=false){
+ return new Promise(resolve=>{
+  const panel=element('dialog',''),head=element('div',''),body=element('div',''),foot=element('footer','')
+  panel.className='actionDrawer'
+  panel.setAttribute('aria-labelledby','actionTitle')
+  head.className=foot.className='row'
+  body.className='drawerBody'
+  const title=element('h2',action+'?')
+  title.id='actionTitle'
+  const close=element('button','×'),keep=element('button',back)
+  close.setAttribute('aria-label','Close')
+  keep.autofocus=true
+  close.onclick=keep.onclick=()=>panel.close()
+  head.append(title,close)
+  if(subject)body.append(element('b',subject))
+  body.append(element('p',message))
+  const confirm=element('button',action)
+  confirm.className=danger?'danger':'primary'
+  confirm.onclick=()=>panel.close('yes')
+  foot.append(keep,confirm)
+  panel.append(head,body,foot)
+  panel.onclose=()=>{panel.remove();resolve(panel.returnValue==='yes')}
+  document.body.append(panel)
+  panel.showModal()
+ })
+}
+
 function ask(message){
  return new Promise(resolve=>{
   const d=element('dialog',''),cancel=element('button','Cancel'),ok=element('button','Confirm')
@@ -779,5 +812,5 @@ $('updateChannel').onchange=()=>{
 if(localStorage.getItem('brokkrChannel')==='developer')$('updateChannel').value='developer'
 $('checkBuild').onclick=()=>updateBuild('checkUpdate')
 $('installBuild').onclick=async()=>{
- if(await ask('Install '+$('updateChannel').selectedOptions[0].text+' at '+updateTarget.slice(0,10)+'? BrokkrMedia will restart after active jobs finish. You may need to sign in again.'))updateBuild('installUpdate')
+ if(await confirmInDrawer('Install update',$('updateChannel').selectedOptions[0].text+' · '+updateTarget.slice(0,10),'BrokkrMedia will restart after active jobs finish. You may need to sign in again.'))updateBuild('installUpdate')
 }
