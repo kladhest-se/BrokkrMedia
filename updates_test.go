@@ -1,0 +1,70 @@
+package main
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+type updateTransport func(*http.Request) (*http.Response, error)
+
+func (f updateTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+func TestBuildChannels(t *testing.T) {
+	sha := strings.Repeat("a", 40)
+	for _, channel := range []string{"release", "developer"} {
+		ref := "main"
+		if channel == "release" {
+			ref = "v1.0"
+		}
+		client := &http.Client{Transport: updateTransport(func(r *http.Request) (*http.Response, error) {
+			body := `{"sha":"` + sha + `"}`
+			if r.URL.Host != "api.github.com" {
+				t.Fatal(r.URL)
+			}
+			switch r.URL.Path {
+			case "/repos/kladhest-se/BrokkrMedia/releases/latest":
+				body = `{"tag_name":"v1.0"}`
+			case "/repos/kladhest-se/BrokkrMedia/commits/" + ref:
+			default:
+				t.Fatal(r.URL)
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})}
+		x, err := latestBuild(context.Background(), client, channel)
+		if err != nil || x.Version != ref || x.Commit != sha {
+			t.Fatal(x, err)
+		}
+		path := filepath.Join(t.TempDir(), "request")
+		if queueUpdate(path, channel, "HEAD") == nil || queueUpdate(path, "other", sha) == nil || queueUpdate(path, channel, sha) != nil || queueUpdate(path, channel, sha) == nil {
+			t.Fatal("request validation")
+		}
+	}
+}
+func TestUpdateAccess(t *testing.T) {
+	w := new(Worker)
+	for _, open := range []bool{false, true} {
+		w.ui.OpenAccess = open
+		for _, op := range []string{"updateStatus", "installUpdate"} {
+			r := httptest.NewRequest("POST", "https://host/admin", strings.NewReader(`{"Op":"`+op+`","Name":"invalid"}`))
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("Origin", "https://host")
+			r.Header.Set("X-Brokkr", "1")
+			out := httptest.NewRecorder()
+			w.ServeHTTP(out, r)
+			want := 401
+			if open {
+				want = 200
+				if op == "installUpdate" {
+					want = 502
+				}
+			}
+			if out.Code != want {
+				t.Fatal(open, op, out.Code, out.Body.String())
+			}
+		}
+	}
+}

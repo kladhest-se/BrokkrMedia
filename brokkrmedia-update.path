@@ -1,0 +1,6 @@
+[Unit]
+Description=Watch for confirmed BrokkrMedia updates
+[Path]
+PathExists=/var/lib/brokkrmedia-ui/update.request
+[Install]
+WantedBy=multi-user.target

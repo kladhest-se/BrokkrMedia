@@ -104,6 +104,10 @@ var clientID = regexp.MustCompile("^[a-z][a-z0-9_-]{0,62}$")
 
 func validClient(name string) bool { return clientID.MatchString(name) }
 func main() {
+	if len(os.Args) == 4 && os.Args[1] == "build-update" {
+		check(buildUpdate(os.Args[2], os.Args[3]))
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "init" {
 		if _, e := os.Stat("server.key"); !os.IsNotExist(e) {
 			log.Fatal("Already initialized")

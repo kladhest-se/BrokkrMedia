@@ -1,0 +1,9 @@
+[Unit]
+Description=Build and apply confirmed BrokkrMedia update
+[Service]
+Type=oneshot
+ExecStart=/opt/brokkrmedia/bin/apply-update
+TimeoutStartSec=infinity
+PrivateTmp=yes
+Nice=10
+UMask=0077

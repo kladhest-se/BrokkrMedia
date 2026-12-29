@@ -25,7 +25,7 @@
 <footer><button id="cancelKey">Cancel</button><button class="primary" form="clientForm" id="saveClient">Create client</button></footer>
 </dialog>
 <nav><button data-page="overview" class="selected">Overview</button><button data-page="jobs">Jobs</button><button data-page="history">History</button><button data-page="logs">Logs</button><button data-page="clients">Clients</button><button data-page="worker">Worker</button><button data-page="settings">Settings</button></nav>
-<p class="danger" id="openWarning" hidden>Sign-in off · Network users can manage jobs and reveal keys.</p><p id="notice" role="alert"></p>
+<p class="danger" id="openWarning" hidden>Sign-in off · Network users can manage jobs, reveal keys and install updates.</p><p id="notice" role="alert"></p>
 <section id="overview">
 <div class="row"><h1>Conversion queue</h1><button id="pause"></button></div>
 <div class="stats"><article><small>WORKER</small><strong id="state"></strong></article><article><small>WAITING</small><strong id="count"></strong></article><article><small>PAIRED CLIENTS</small><strong id="paired"></strong></article></div>
@@ -65,6 +65,13 @@
 <button role="tab" id="workersTab" tabindex="-1" aria-selected="false" aria-controls="workersPanel">Workers</button>
 <button role="tab" id="usersTab" tabindex="-1" aria-selected="false" aria-controls="usersPanel">Users</button>
 <button role="tab" id="securityTab" tabindex="-1" aria-selected="false" aria-controls="securityPanel">Security</button>
+<button role="tab" id="updatesTab" tabindex="-1" aria-selected="false" aria-controls="updatesPanel">Updates</button>
+</div>
+<div role="tabpanel" id="updatesPanel" aria-labelledby="updatesTab" hidden>
+<article><b>BrokkrMedia</b><span id="installedBuild"></span>
+<div class="updateTools"><label>GitHub channel<select id="updateChannel"><option value="release">Release</option><option value="developer">Developer · main</option></select></label>
+<button id="checkBuild">Check for updates</button><button class="primary" id="installBuild" hidden>Install update</button></div>
+<p role="status" id="buildStatus"></p><span id="buildResult"></span></article>
 </div>
 <div role="tabpanel" id="generalPanel" aria-labelledby="generalTab">
 <article class="row"><div><b>Data directory</b><span id="storageSummary"></span></div><button data-edit="storageForm" aria-label="Edit data directory">Edit</button></article>

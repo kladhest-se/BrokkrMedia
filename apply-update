@@ -1,0 +1,73 @@
+#!/bin/sh
+set -eu
+set -f
+state=/var/lib/brokkrmedia-ui
+bin=/opt/brokkrmedia/bin
+request=$state/update.request
+result=/run/brokkrmedia-update.status
+work=
+swapped=no
+drain=no
+status() {
+ printf '%s\n' "$1" > "$result.new"
+ chmod 644 "$result.new"
+ mv -f "$result.new" "$result"
+}
+finish() {
+ rc=$?
+ trap - EXIT
+ set +e
+ if [ "$swapped" = yes ]; then
+  mv -f "$bin/previous" "$bin/brokkrmedia" && systemctl restart brokkrmedia
+ fi
+ if [ "$drain" = yes ]; then
+  runuser -u brokkrmedia -- rm -f "$state/drain" "$state/idle"
+ fi
+ if [ "$rc" != 0 ]; then status 'Update failed. Check journalctl -u brokkrmedia-update.service'; fi
+ if [ -n "$work" ]; then rm -rf -- "$work"; fi
+ rm -f "$bin/candidate"
+ runuser -u brokkrmedia -- rm -f "$request"
+ exit "$rc"
+}
+[ -f "$request" ] || exit 0
+trap finish EXIT
+trap 'exit 1' INT TERM
+status 'Building from GitHub…'
+selection=$(runuser -u brokkrmedia -- head -c 64 "$request")
+set -- $selection
+[ "$#" = 2 ]
+case "$1" in developer|release) ;; *) exit 1 ;; esac
+case "$2" in *[!0-9a-f]*) exit 1 ;; esac
+[ "${#2}" = 40 ]
+work=$(mktemp -d /var/tmp/brokkr-build.XXXXXXXX)
+mkdir "$work/src"
+chown brokkrbuild "$work" "$work/src"
+(
+ cd "$work/src"
+ runuser -u brokkrbuild -- env HOME="$work" GOTOOLCHAIN=auto CGO_ENABLED=0 GIT_TERMINAL_PROMPT=0 "$bin/update-builder" build-update "$1" "$2"
+)
+runuser -u brokkrbuild -- cat "$work/candidate" > "$bin/candidate"
+chmod 755 "$bin/candidate"
+status 'Waiting for running jobs to finish…'
+systemctl is-active --quiet brokkrmedia
+[ -f "$state/drain-supported" ]
+drain=yes
+runuser -u brokkrmedia -- rm -f "$state/idle"
+while :; do
+ systemctl is-active --quiet brokkrmedia
+ runuser -u brokkrmedia -- touch "$state/drain"
+ [ ! -f "$state/idle" ] || break
+ sleep 2
+done
+status 'Restarting BrokkrMedia…'
+cp -p "$bin/brokkrmedia" "$bin/previous"
+swapped=yes
+mv -f "$bin/candidate" "$bin/brokkrmedia"
+systemctl restart brokkrmedia
+pid=$(systemctl show -p MainPID --value brokkrmedia)
+sleep 5
+systemctl is-active --quiet brokkrmedia
+[ "$pid" != 0 ] && [ -n "$pid" ] || exit 1
+[ "$pid" = "$(systemctl show -p MainPID --value brokkrmedia)" ]
+swapped=no
+status "Installed $1 · $2"

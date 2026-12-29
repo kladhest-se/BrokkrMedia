@@ -127,3 +127,18 @@ body:has(#drawer[open]){overflow:hidden}
 dialog.confirmAction{position:fixed;inset:0;margin:auto;background:#192532;color:#edf4fa;border:1px solid #405669;border-radius:14px;padding:22px;width:min(90vw,420px);height:auto;overflow-wrap:anywhere}
 .confirmAction::backdrop{background:#0009}
 .confirmAction button:last-child{float:right;color:#ffa6a6}
+.jobCard{padding:14px 18px;gap:12px}
+.jobCard>div:first-child{flex:1}
+.jobActions,.updateTools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.jobActions button,[data-clear-waiting]{font-size:13px;padding:7px 11px}
+.jobCard .danger{background:transparent}
+.jobCard progress{height:7px;margin:12px 0 7px}
+.jobCard progress+b{color:var(--cyan);font-size:14px;font-variant-numeric:tabular-nums}
+.jobCard summary{cursor:pointer;color:var(--muted);font-size:13px;margin-top:8px}
+.jobCard .jobMetrics{margin-top:8px}
+#waiting article+article,#pending article+article{margin-top:-1px}
+:is(#waiting,#pending) article:not(:last-child){border-bottom-left-radius:0;border-bottom-right-radius:0}
+:is(#waiting,#pending) article+article{border-top-left-radius:0;border-top-right-radius:0}
+.updateTools{margin:18px 0;align-items:end}
+#buildResult{overflow-wrap:anywhere}
+@media(max-width:640px){.jobCard{flex-direction:column;align-items:stretch}.jobActions{justify-content:flex-end}}

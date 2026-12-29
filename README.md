@@ -48,6 +48,14 @@ sudo systemctl status brokkrmedia --no-pager
 
 Open `https://192.168.1.20:8790/` using your host’s address. Verify the self-signed certificate fingerprint before signing in. Create a [client key](API.md) and paste it into your client. Test one video before enabling automatic conversion.
 
+## Dashboard updates
+
+For an existing installation, run the checkout updater below once to install the systemd path watcher and build helper. Then open **Settings → Updates**. **Release** uses the latest published stable GitHub release. **Developer** uses the current commit on main. The browser remembers the channel. Checks and installations are manual. Switching channels can install an older version.
+
+Check for updates and confirm the displayed revision. The builder checks the commit again, fetches the source from kladhest-se/BrokkrMedia and builds as the dedicated brokkrbuild user. Allow outbound HTTPS to GitHub and Go module and toolchain hosts. The worker finishes running jobs before it restarts. If startup fails the helper restores the previous executable. Configuration, media, FFmpeg and the source checkout are unchanged. Use the checkout updater for installer or service changes. Check progress in Updates or run `journalctl -u brokkrmedia-update.service`.
+
+Dashboard updates follow dashboard sign-in settings. With sign-in off, anyone with network access to this dashboard can install either build. Restrict access to trusted users.
+
 ## Update from the checkout
 
 Wait until the queue is idle. From any directory, run the updater on the Linux server.

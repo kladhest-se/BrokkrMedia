@@ -78,36 +78,49 @@ function jobMetrics(info,j){
 }
 function jobs(target,items,empty,history=false){
  const list=$(target)
+ const expanded=new Set([...list.querySelectorAll('details[open]')].map(d=>d.dataset.job))
  list.replaceChildren()
  if(!items?.length){list.append(line(empty,''));return}
  for(const j of items){
   const verifying=j.State==='Encoding'&&j.Detail?.startsWith('Verifying video and audio')
   const enc=j.Encoding?.Encoder||''
   const device=/vaapi/.test(enc)?'GPU (VAAPI)':/nvenc/.test(enc)?'GPU (NVENC)':enc==='copy'?'Stream copy':enc?'CPU':''
-  const detail=[jobClients[j.Client]?.Name||j.Client,j.Op,verifying?'Verifying':j.State,verifying?j.Verification?.Verifier:j.State==='Encoding'?device:'',verifying?j.Detail.split('·').pop().trim():j.Detail]
+  const detail=[jobClients[j.Client]?.Name||j.Client,j.Op==='convert'?'':j.Op,verifying?'Verifying':j.State,verifying?j.Verification?.Verifier:j.State==='Encoding'?device:'',verifying?j.Detail.split('·').pop().trim():j.Detail]
   if(j.State!=='Encoding'&&j.Size>0)detail.push(fileSize(j.Size))
   if(j.Output>0)detail.push('Output '+fileSize(j.Output))
   if(j.Finished&&j.Started)detail.push(clockSpan(j.Finished-j.Started))
   if(j.Finished&&j.Encoding)detail.push(j.Encoding.Encoder)
   if(j.Finished)detail.push(new Date(j.Finished*1000).toLocaleString())
-  if(j.State==='Encoding'&&!verifying)detail.push(j.Percent+'%')
+  if(j.State==='Waiting')detail[2]='Waiting #'+(settings.Queue.indexOf(j)+1)
   const row=line(j.File,detail.filter(Boolean).join(' · '))
   if(j.State==='Encoding'){
    const bar=document.createElement('progress')
    bar.setAttribute('aria-label',verifying?'Verification progress':'Encoding progress')
    bar.max=100;bar.value=verifying?parseInt(j.Detail.split('·').pop(),10):j.Percent;row.firstChild.append(bar)
    row.firstChild.className='encodingInfo'
-   jobMetrics(row.firstChild,j)
+   const s=verifying?j.Verification:j.Encoding
+   const eta=s?.Speed>0&&s.Duration>s.Position&&s.Position>0?clockSpan((s.Duration-s.Position)/s.Speed)+' left':''
+   const stats=element('details','')
+   stats.dataset.job=j.ID
+   stats.open=expanded.has(j.ID)
+   stats.append(element('summary','Technical details'))
+   jobMetrics(stats,j)
+   row.firstChild.append(element('b',[bar.value+'%',s?.Speed>0&&s.Speed.toFixed(2)+'×',s?.FPS>0&&s.FPS.toFixed(1)+' fps',eta].filter(Boolean).join(' · ')))
+   if(stats.childElementCount>1)row.firstChild.append(stats)
   }
+  row.classList.add('jobCard')
+  const actions=element('div','')
+  actions.className='jobActions'
   function button(label,op){
    const b=element('button',label)
    if(op==='cancel')b.className='danger'
    b.onclick=async()=>{if(op!=='cancel'||await ask('Cancel '+j.File+'? Retry from the client if needed.'))send(op,{ID:j.ID})}
-   row.append(b)
+   actions.append(b)
   }
   if(!history&&['Checking','Encoding','Waiting'].includes(j.State)){
    if(j.State==='Waiting'&&j!==settings.Queue[0])button('Move first','first')
    button('Cancel','cancel')
+   row.append(actions)
   }
   list.append(row)
  }
@@ -728,4 +741,43 @@ function ask(message){
   document.body.append(d)
   d.showModal()
  })
+}
+
+let updateTimer,updateTarget='',updateBusy=false
+async function updateBuild(Op){
+ clearTimeout(updateTimer)
+ const channel=$('updateChannel'),status=$('buildStatus'),install=$('installBuild')
+ const Name=channel.value,ID=updateTarget
+ channel.disabled=$('checkBuild').disabled=true
+ install.hidden=true
+ if(Op==='checkUpdate')status.textContent='Checking GitHub…'
+ try{
+  const response=await fetch('/admin',{method:'POST',headers:{'Content-Type':'application/json','X-Brokkr':'1'},body:JSON.stringify({Op,Name,ID}),signal:AbortSignal.timeout(16000)})
+  if(!response.ok)throw Error(await response.text())
+  const x=await response.json()
+  $('installedBuild').textContent='Installed · '+(x.Installed.slice(0,10)||'Local build')
+  $('buildResult').textContent=x.Status
+  updateBusy=x.Busy
+  updateTarget=x.Commit
+  if(x.Busy)status.textContent='Update in progress'
+  else if(x.Commit)status.textContent=x.Version+' · '+x.Commit.slice(0,10)+(x.Installed===x.Commit?' · Already installed':'')
+  else status.textContent=''
+  if(!x.Ready)status.textContent+=' Run install.sh once to enable dashboard updates.'
+  install.hidden=!x.Ready||x.Busy||!x.Commit||x.Installed===x.Commit
+ }catch(e){
+  status.textContent=e.message
+ }finally{
+  channel.disabled=$('checkBuild').disabled=updateBusy
+  if(updateBusy&&!$('updatesPanel').hidden)updateTimer=setTimeout(()=>updateBuild('updateStatus'),3000)
+ }
+}
+$('updatesTab').addEventListener('click',()=>updateBuild('updateStatus'))
+$('updateChannel').onchange=()=>{
+ localStorage.setItem('brokkrChannel',$('updateChannel').value)
+ updateTarget='';$('installBuild').hidden=true;$('buildStatus').textContent=''
+}
+if(localStorage.getItem('brokkrChannel')==='developer')$('updateChannel').value='developer'
+$('checkBuild').onclick=()=>updateBuild('checkUpdate')
+$('installBuild').onclick=async()=>{
+ if(await ask('Install '+$('updateChannel').selectedOptions[0].text+' at '+updateTarget.slice(0,10)+'? BrokkrMedia will restart after active jobs finish. You may need to sign in again.'))updateBuild('installUpdate')
 }

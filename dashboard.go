@@ -448,6 +448,12 @@ func (w *Worker) web(out http.ResponseWriter, r *http.Request) {
 		http.Error(out, "Sign in", 401)
 		return
 	}
+	if input.Op == "updateStatus" || input.Op == "checkUpdate" || input.Op == "installUpdate" {
+		d.Unlock()
+		defer d.Lock()
+		updateAPI(out, r, input.Op, input.Name, input.ID)
+		return
+	}
 	if input.Op == "browseStorage" {
 		base := w.storageRoot()
 		// Slow network mounts must not block worker progress or dashboard polling.

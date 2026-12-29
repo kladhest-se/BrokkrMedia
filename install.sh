@@ -26,7 +26,10 @@ install -D -m 0755 brokkrmediactl /opt/brokkrmedia/bin/brokkrmediactl
 # Keep the existing command available on the administrator's PATH.
 mkdir -p /usr/local/sbin
 ln -sfnT /opt/brokkrmedia/bin/brokkrmediactl /usr/local/sbin/brokkrmediactl
-install -m 0644 brokkrmedia.service /etc/systemd/system/
+id brokkrbuild >/dev/null 2>&1 || useradd --system -d /nonexistent -s /usr/sbin/nologin brokkrbuild
+install -m 0755 brokkrmedia /opt/brokkrmedia/bin/update-builder
+install -m 0755 apply-update /opt/brokkrmedia/bin/apply-update
+install -m 0644 brokkrmedia.service brokkrmedia-update.path brokkrmedia-update.service /etc/systemd/system/
 if [ "${1:-}" = --migrate ]; then
  for f in "$old"/server.key "$old"/server.der "$old"/*.hash "$old"/config.json; do
   test -f "$f" || continue
@@ -55,4 +58,5 @@ fi
 echo "Verify the dashboard HTTPS certificate fingerprint before signing in"
 openssl x509 -in web.crt -noout -fingerprint -sha256
 systemctl daemon-reload
+systemctl enable --now brokkrmedia-update.path
 echo 'Edit /var/lib/brokkrmedia/config.json, then run systemctl enable --now brokkrmedia'
