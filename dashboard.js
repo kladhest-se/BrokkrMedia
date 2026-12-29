@@ -148,7 +148,7 @@ function render(x){
  settings.base=x.StorageRoot||''
  $('storageSummary').textContent=settings.base||'Individual paths'
  settings.cards=x.Cards||[]
- $('gpuSummary').textContent=(x.Selected||'Server default')+' · CPU preset '+(q.CPUPreset||'veryfast')
+ $('gpuSummary').textContent=(x.Selected||'Server default')+(q.Accelerator==='cpu'?' · '+(q.CPUPreset||'veryfast'):'')
  $('delaySummary').textContent=(q.YouTubeDelay??120)+' seconds'
  $('limitSummary').textContent=q.Parallel===1?'1 job at a time':q.Parallel+' jobs at a time'
  const hour=h=>String(h).padStart(2,'0')+':00'
@@ -432,6 +432,9 @@ $('authMode').onchange=()=>{
  $('accessHelp').classList.toggle('danger',off)
  $('accessHelp').textContent=off?'Anyone who can reach the dashboard can view paths, manage jobs and change settings. Only use this on a trusted network.':'Sign in with the admin account to access the dashboard.'
 }
+$('gpuChoice').onchange=()=>{
+ $('cpuPreset').closest('label').hidden=$('gpuChoice').value!=='cpu'
+}
 document.querySelectorAll('[data-edit]').forEach(button=>button.onclick=()=>{
  const id=button.dataset.edit
  for(const key of Object.keys(titles))$(key).hidden=key!==id
@@ -444,6 +447,7 @@ document.querySelectorAll('[data-edit]').forEach(button=>button.onclick=()=>{
    return option
   }))
   $('gpuChoice').value=settings.cards.some(a=>a.Available&&a.ID===settings.Accelerator)?settings.Accelerator:'cpu'
+  $('gpuChoice').onchange()
  }
  const perms=settings.Permissions||{}
  $('setPermissions').value=perms.Enabled?'on':'off'
