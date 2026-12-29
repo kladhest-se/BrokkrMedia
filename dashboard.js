@@ -452,6 +452,7 @@ $('findJob').oninput=()=>{clearTimeout(findTimer);offset=0;findTimer=setTimeout(
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('selected',x===b))
  document.querySelectorAll('section').forEach(x=>x.hidden=x.id!==b.dataset.page)
+ if(b.dataset.page==='history'&&chartTime)animateCharts()
  if(b.dataset.page==='logs'||b.dataset.page==='history'||b.dataset.page==='jobs')refresh()
 })
 $('login').onsubmit=e=>{e.preventDefault();send('login',{Username:$('username').value,Password:$('password').value});$('password').value=''}
@@ -671,9 +672,65 @@ send('status')
  },true)
 }
 
+const chartObserver=new IntersectionObserver(entries=>{
+ for(const entry of entries){
+  if(!entry.isIntersecting)continue
+  entry.target.classList.add('playing')
+  chartObserver.unobserve(entry.target)
+ }
+},{threshold:.15})
+function animateCharts(){
+ chartObserver.disconnect()
+ for(const card of $('charts').children){
+  card.classList.remove('playing')
+  card.classList.add('waitingChart')
+  chartObserver.observe(card)
+ }
+}
+$('replayStats').onclick=animateCharts
+
+function historyRing(title,unit,parts){
+ const card=element('article',''),legend=element('div',''),ring=element('div','')
+ card.className='breakdown'
+ ring.className='ring'
+ const total=parts.reduce((sum,[,n])=>sum+n,0)
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+ svg.setAttribute('viewBox','0 0 100 100')
+ svg.setAttribute('aria-hidden','true')
+ legend.append(element('small',title))
+ let offset=0
+ for(const [label,n,color] of parts){
+  const row=element('div','')
+  row.style.setProperty('--swatch',color)
+  row.append(element('span',label),element('b',n.toLocaleString()))
+  legend.append(row)
+  if(!n)continue
+  const arc=document.createElementNS(svg.namespaceURI,'circle')
+  const share=100*n/total
+  for(const [attr,value] of Object.entries({cx:50,cy:50,r:43,pathLength:100,stroke:color,'stroke-dasharray':share+' 100','stroke-dashoffset':-offset}))arc.setAttribute(attr,value)
+  svg.append(arc)
+  offset+=share
+ }
+ ring.append(svg,element('b',total.toLocaleString()),element('span',total?unit:'No data'))
+ card.append(ring,legend)
+ $('charts').append(card)
+}
 function drawHistory(data){
  const panel=$('charts')
+ chartObserver.disconnect()
  panel.replaceChildren()
+ if(!data.length){panel.textContent='No history for this period.';return}
+ const total=key=>data.reduce((sum,x)=>sum+(x[key]||0),0)
+ const sent=total('Sent'),failed=total('Failed')
+ historyRing('Job outcomes','jobs',[
+  ['Sent',sent,'#83dfae'],['Failed',failed,'#ff9487'],['Other',total('Jobs')-sent-failed,'#b4a1ff']
+ ])
+ const cpu=data.map(x=>x.CPU).filter(Number.isFinite)
+ historyRing('Average CPU by interval','intervals',[
+  ['Below 25%',cpu.filter(n=>n<25).length,'#6ae1e8'],
+  ['25% to <75%',cpu.filter(n=>n>=25&&n<75).length,'#b4a1ff'],
+  ['75% and above',cpu.filter(n=>n>=75).length,'#ffc180']
+ ])
  const stamp=t=>new Date(t*1000).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})
  const bytes=n=>n>=1073741824?(n/1073741824).toFixed(2)+' GiB':(n/1048576).toFixed(1)+' MiB'
  const names=[...new Set(data.flatMap(x=>Object.keys(x.GPUs||{})))].sort()
@@ -688,6 +745,7 @@ function drawHistory(data){
   const sum=values.reduce((a,b)=>a+b,0)
   const format=n=>n==null?'No data':usage?n.toFixed(1)+'%':key==='Bytes'?bytes(n):n.toLocaleString()
   const card=element('article',''),bars=element('div',''),axis=element('div','')
+  card.style.setProperty('--delay',panel.childElementCount%2*90+'ms')
   bars.className='bars '+key
   axis.className='row axis'
   card.append(element('small',title),element('strong',!values.length?'Unavailable':usage?format(sum/values.length)+' avg · '+format(Math.max(...values))+' peak':format(sum)))
@@ -701,6 +759,7 @@ function drawHistory(data){
    bar.onblur=bar.onmouseleave=()=>detail.textContent=hint
    if(read(x)!=null){
     const fill=element('i','')
+    fill.style.setProperty('--wave',400*bars.childElementCount/data.length+'ms')
     fill.style.height=(100*read(x)/max)+'%'
     bar.append(fill)
    }
@@ -710,6 +769,7 @@ function drawHistory(data){
   card.append(bars,axis,detail)
   panel.append(card)
  }
+ if(!chartTime)animateCharts()
 }
 
 function renderTestStats({Live:s,Running}) {
@@ -833,12 +893,25 @@ function buildTimeline(x){
   list.append(li)
  }
 }
+const progressPanel=$('updateProgress')
+$('hideProgress').onclick=$('progressClose').onclick=()=>progressPanel.close()
+$('showProgress').onclick=()=>progressPanel.showModal()
+function updateProgress(title,message,running){
+ $('progressTitle').textContent=title
+ if($('progressMessage').textContent!==message)$('progressMessage').textContent=message
+ $('progressBar').hidden=$('progressHint').hidden=$('showProgress').hidden=!running
+}
 async function updateBuild(Op){
  clearTimeout(updateTimer)
  const channel=$('updateChannel'),status=$('buildStatus'),install=$('installBuild')
  const Name=channel.value,ID=updateTarget
  channel.disabled=$('checkBuild').disabled=true
  install.hidden=true
+ if(Op==='installUpdate'){
+  $('progressBuild').textContent=channel.selectedOptions[0].text+' · '+ID.slice(0,10)
+  updateProgress('Updating BrokkrMedia','Requesting update…',true)
+  progressPanel.showModal()
+ }
  if(Op==='checkUpdate')status.textContent='Checking GitHub…'
  try{
   const response=await fetch('/admin',{method:'POST',headers:{'Content-Type':'application/json','X-Brokkr':'1'},body:JSON.stringify({Op,Name,ID}),signal:AbortSignal.timeout(16000)})
@@ -848,8 +921,19 @@ async function updateBuild(Op){
   $('buildPlatform').textContent=(x.Platform||'').replace(/^linux/,'Linux')
   buildTimeline(x)
   $('buildResult').textContent=(x.Status||'').replace(/^Installed (developer|release) · ([a-f0-9]{40})$/,(_,channel,sha)=>'Installed '+sha.slice(0,10))
+  const tracking=updateBusy||Op==='installUpdate'
+  if(x.Busy){
+   updateProgress('Updating BrokkrMedia',$('buildResult').textContent||'Update requested',true)
+   if(!tracking){
+    $('progressBuild').textContent=''
+    if(!$('updatesPanel').hidden)progressPanel.showModal()
+   }
+  }else if(tracking){
+   const installed=x.Status?.startsWith('Installed ')||(ID&&x.Installed===ID)
+   updateProgress(installed?'Update complete':'Update stopped',$('buildResult').textContent||'Check the installed version.',false)
+  }
   updateBusy=x.Busy
-  updateTarget=x.Commit
+  updateTarget=x.Commit||(x.Busy?ID:"")
   if(x.Busy)status.textContent='Update in progress'
   else if(x.Commit){
    const version=Name==='developer'?x.Commit.slice(0,10):x.Version
@@ -860,9 +944,11 @@ async function updateBuild(Op){
   install.hidden=!x.Ready||x.Busy||!x.Commit||x.Installed===x.Commit
  }catch(e){
   status.textContent=e.message
+  if(updateBusy)updateProgress('Reconnecting to BrokkrMedia','Waiting for the worker to respond…',true)
+  else if(Op==='installUpdate')updateProgress('Could not confirm update',e.message,false)
  }finally{
   channel.disabled=$('checkBuild').disabled=updateBusy
-  if(updateBusy&&!$('updatesPanel').hidden)updateTimer=setTimeout(()=>updateBuild('updateStatus'),3000)
+  if(updateBusy&&(progressPanel.open||!$('updatesPanel').hidden))updateTimer=setTimeout(()=>updateBuild('updateStatus'),3000)
  }
 }
 $('updatesTab').addEventListener('click',()=>updateBuild('updateStatus'))

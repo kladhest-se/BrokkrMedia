@@ -178,3 +178,32 @@ dialog.confirmAction{position:fixed;inset:0;margin:auto;background:#192532;color
 #hostMeters small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #hostMeters>div{min-width:0}
 .encodingInfo small.sizeWarning{color:#ffcb83}
+
+#charts article{background:linear-gradient(130deg,#1c2c3c,#15212e);font-variant-numeric:tabular-nums}
+.breakdown{display:flex;align-items:center;gap:clamp(16px,3vw,34px)}
+.breakdown>div+div{flex:1}
+.breakdown>div+div>div{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:14px}
+.breakdown>div+div>div::before{content:'';background:var(--swatch);width:9px;height:9px;border-radius:50%;flex:none}
+.breakdown span{margin:0}
+.breakdown b{margin-left:auto}
+.ring{position:relative;width:min(36%,138px);aspect-ratio:1;display:grid;place-content:center;text-align:center;border-radius:50%;background:radial-gradient(circle,transparent 52%,#2b4054 53% 68%,transparent 69%)}
+.ring svg{position:absolute;inset:0;width:100%;transform:rotate(-90deg);fill:none;stroke-width:11}
+.ring b{margin:0;font-size:clamp(17px,2vw,24px)}
+.ring span,#replayStats{font-size:12px}
+#charts .bars i{background-image:linear-gradient(transparent,#101d334d)}
+@media(max-width:480px){#charts article{padding:14px}.breakdown{gap:12px}.breakdown small{letter-spacing:.5px}}
+@media(prefers-reduced-motion:reduce){#replayStats{display:none}}
+@media(prefers-reduced-motion:no-preference){
+ .waitingChart:not(.playing) :is(.bars i,circle){opacity:0}
+ .playing strong,.playing .ring b{animation:statEnter .6s ease-out backwards}
+ .playing .bars i{transform-origin:bottom;animation:statRise .95s cubic-bezier(.25,.55,.25,1) calc(var(--delay) + var(--wave)) backwards}
+ .playing circle{animation:ringFill 1.15s ease-in-out backwards}
+ .bars i{transition:filter .15s}
+ .bars button:is(:hover,:focus-visible) i{filter:brightness(1.3)}
+}
+@keyframes ringFill{from{stroke-dasharray:0 100}}
+@keyframes statEnter{from{opacity:0;transform:translateY(9px)}}
+@keyframes statRise{from{transform:scaleY(0)}}
+#progressMessage{color:var(--cyan)}
+#progressHint{color:var(--muted);font-size:14px}
+#updateProgress footer{justify-content:flex-end}

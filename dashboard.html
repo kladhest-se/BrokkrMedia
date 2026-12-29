@@ -5,6 +5,16 @@
 <header><div class="brand"><svg width="38" height="42" viewBox="0 0 38 42" aria-hidden="true"><path d="M3 4h32l-7 9H10zM8 16h20l8 7-17 16L3 24h9l7 7 8-8-4-2H8z"/></svg>BrokkrMedia</div><span id="clock"></span><button hidden id="logout">Sign out</button></header>
 <form id="login"><small>ADMINISTRATOR</small><h1>Sign in</h1><label>Username<input required id="username" autocomplete="username" value="admin"></label><label>Dashboard password<input required id="password" type="password" autocomplete="current-password"></label><button class="primary">Sign in</button><p id="error" role="alert"></p></form>
 <main hidden>
+<dialog class="actionDrawer" id="updateProgress" aria-labelledby="progressTitle">
+<div class="row"><h2 id="progressTitle">Updating BrokkrMedia</h2><button aria-label="Close" id="hideProgress">×</button></div>
+<div class="drawerBody">
+<b id="progressBuild"></b>
+<p id="progressMessage" role="status"></p>
+<progress id="progressBar" aria-label="Installation in progress"></progress>
+<p id="progressHint">You can close this panel. The update will continue in the background.</p>
+</div>
+<footer class="row"><button id="progressClose">Close</button></footer>
+</dialog>
 <dialog id="clientKey" aria-labelledby="keyTitle">
 <div class="row"><h2 id="keyTitle">Add client</h2><button id="closeKey" aria-label="Close client editor">×</button></div>
 <div class="clientBody">
@@ -39,7 +49,7 @@
 <label>Find by filename<input type="search" id="findJob" maxlength="120"></label>
 <div id="liveJobs"><div id="working"></div><div id="pending"></div></div>
 <div id="pastJobs"><p> Sent means the worker transferred the file. Check the client for library updates.</p><div class="row"><button id="newer">Newer</button><span id="range"></span><button id="older">Older</button></div><div id="log"></div></div></section>
-<section hidden id="history"><h1>History</h1>
+<section hidden id="history"><div class="row"><h1>History</h1><button id="replayStats">↻ Replay charts</button></div>
 <div class="subtabs" id="periods" role="group" aria-label="History range">
 <button data-period="1h">1 hour</button><button data-period="6h">6 hours</button><button data-period="12h">12 hours</button><button data-period="24h" aria-pressed="true">24 hours</button><button data-period="7d">7 days</button><button data-period="1m">1 month</button><button data-period="6m">6 months</button><button data-period="12m">12 months</button></div>
 <div id="charts"></div>
@@ -74,7 +84,8 @@
 <p id="channelHint"></p>
 <div class="updateTools"><button id="checkBuild">Check for updates</button><button class="primary" id="installBuild" hidden>Install update</button>
 <a id="buildLink" target="_blank" rel="noopener noreferrer">View on GitHub ↗</a></div>
-<p role="status" id="buildStatus"></p><span id="buildResult"></span></article>
+<p role="status" id="buildStatus"></p><span id="buildResult"></span>
+<button id="showProgress" hidden>View progress</button></article>
 <ol id="buildHistory" aria-label="Build history"></ol>
 </div>
 <div role="tabpanel" id="generalPanel" aria-labelledby="generalTab">
