@@ -535,9 +535,9 @@ document.querySelectorAll('[data-edit]').forEach(button=>button.onclick=()=>{
  $(id).querySelector('select,input:not([hidden])').focus()
 })
 function saving(value){
- for(const id of ['saveDrawer','actionDrawer','closeDrawer'])$(id).disabled=value
+ for(const id of ['saveDrawer','cancelDrawer','closeDrawer'])$(id).disabled=value
 }
-$('closeDrawer').onclick=$('actionDrawer').onclick=()=>drawer.close()
+$('closeDrawer').onclick=$('cancelDrawer').onclick=()=>drawer.close()
 drawer.oncancel=e=>{if($('saveDrawer').disabled)e.preventDefault()}
 drawer.onclose=()=>{closePicker();$('changePassword').reset()}
 let folderRequest
