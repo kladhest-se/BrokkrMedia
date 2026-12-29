@@ -58,12 +58,6 @@ func (w *Worker) runBenchmark(ctx context.Context, base, path string, youtube bo
 		d.persist()
 		d.Unlock()
 	}()
-	if err := w.checkProcessing(); err != nil {
-		d.Lock()
-		d.Bench.Results = append(d.Bench.Results, err.Error())
-		d.Unlock()
-		return
-	}
 	run := func(label string, f *os.File, args []string, seconds float64) {
 		setPreset(args, preset)
 		hw := target.hardware(args)
@@ -123,7 +117,7 @@ func (w *Worker) runBenchmark(ctx context.Context, base, path string, youtube bo
 
 	}
 	if youtube {
-		dir, err := os.MkdirTemp(w.processingDir(), "youtube-benchmark-*")
+		dir, err := os.MkdirTemp(w.WorkDir, "youtube-benchmark-*")
 		if err != nil {
 			unavailable("Cannot create sample directory.")
 			return
@@ -232,7 +226,7 @@ func sample(ctx context.Context, base, path string) (*os.File, []string, string,
 }
 
 func (w *Worker) measure(ctx context.Context, f *os.File, args []string, device accelerator, seconds float64) (string, bool) {
-	tmp, e := os.CreateTemp(w.processingDir(), "benchmark-*.mp4")
+	tmp, e := os.CreateTemp(w.WorkDir, "benchmark-*.mp4")
 	if e != nil {
 		return "Cannot write to the working directory.", false
 	}

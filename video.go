@@ -224,22 +224,15 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 		return nil
 	}
 	send(result{State: "Encoding", Detail: res.Detail})
-	if err := w.checkProcessing(); err != nil {
-		return err
-	}
-	reserve := uint64(0)
-	if w.ui.LocalTemp != "" {
-		reserve = uint64(w.ui.ReserveGiB) << 30
-	}
 	resume := false
 	if q.attempt != nil && q.attempt.path != "" && readReceipt(q.attempt.path).ID == q.attempt.id {
 		st, err := os.Lstat(q.attempt.path + ".mp4")
 		resume = err == nil && st.Mode().IsRegular()
 	}
-	if free := freeBytes(w.processingDir()); !resume && (free > 0 || reserve > 0) && free < uint64(max(q.Size, 0))+(64<<20)+reserve {
+	if free := freeBytes(w.WorkDir); !resume && free > 0 && free < uint64(max(q.Size, 0))+64<<20 {
 		return errors.New("Insufficient disk space for conversion")
 	}
-	tmp, e := os.CreateTemp(w.processingDir(), "brokkr-work-*.mp4")
+	tmp, e := os.CreateTemp(w.WorkDir, "brokkr-work-*.mp4")
 	if e != nil {
 		return errors.New("No temporary storage")
 	}
@@ -359,7 +352,7 @@ func (w *Worker) run(ctx context.Context, q request, f *os.File, out io.Writer, 
 	}
 	// Both delivery modes use the instance workspace. Keep verified output
 	// private until the client has a complete file to read.
-	if w.ui.LocalTemp == "" && w.BaseDir != "" && q.destination != "" {
+	if w.BaseDir != "" && q.destination != "" {
 		if err := output.Sync(); err != nil {
 			return errors.New("Cannot sync verified MP4")
 		}
