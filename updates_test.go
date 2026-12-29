@@ -5,9 +5,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 type updateTransport func(*http.Request) (*http.Response, error)
@@ -108,6 +110,32 @@ func TestUpdateForbidden(t *testing.T) {
 		_, err := latestBuild(context.Background(), client, "developer")
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("want %q, got %v", tc.want, err)
+		}
+	}
+}
+
+func TestUpdateStatusAcrossManualInstall(t *testing.T) {
+	dir := t.TempDir()
+	exe, status := filepath.Join(dir, "worker"), filepath.Join(dir, "status")
+	const failure = "Update failed"
+	for _, path := range []string{exe, status} {
+		if err := os.WriteFile(path, []byte(failure+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		age  int64
+		busy bool
+		want string
+	}{{-60, false, ""}, {-60, true, failure}, {60, false, failure}, {0, false, failure}} {
+		for path, seconds := range map[string]int64{exe: 1000000000, status: 1000000000 + tc.age} {
+			ts := time.Unix(seconds, 0)
+			if err := os.Chtimes(path, ts, ts); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := readUpdateStatus(status, exe, tc.busy); got != tc.want {
+			t.Errorf("%+v got %q", tc, got)
 		}
 	}
 }

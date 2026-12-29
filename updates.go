@@ -149,11 +149,32 @@ func updateState() updateInfo {
 	x.Ready = e == nil && os.Getenv("BROKKR_STATE") == filepath.Dir(updateRequest)
 	_, e = os.Stat(updateRequest)
 	x.Busy = e == nil
-	if b, e := os.ReadFile("/run/brokkrmedia-update.status"); e == nil {
-		x.Status = strings.TrimSpace(string(b))
-	}
+	x.Status = readUpdateStatus("/run/brokkrmedia-update.status", "/proc/self/exe", x.Busy)
 	return x
 }
+
+// A manual install replaces the executable without updating the dashboard's
+// last result. Keep live progress and failures recorded after installation.
+func readUpdateStatus(path, executable string, busy bool) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	if !busy {
+		if result, err := f.Stat(); err == nil {
+			if running, err := os.Stat(executable); err == nil && result.ModTime().Before(running.ModTime()) {
+				return ""
+			}
+		}
+	}
+	b, err := io.ReadAll(io.LimitReader(f, 4096))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
 func queueUpdate(path, channel, sha string) error {
 	if (channel != "release" && channel != "developer") || !commitID.MatchString(sha) {
 		return errors.New("Invalid update selection")

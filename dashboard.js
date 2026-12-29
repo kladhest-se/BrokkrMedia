@@ -921,6 +921,9 @@ async function updateBuild(Op){
   $('buildPlatform').textContent=(x.Platform||'').replace(/^linux/,'Linux')
   buildTimeline(x)
   $('buildResult').textContent=(x.Status||'').replace(/^Installed (developer|release) · ([a-f0-9]{40})$/,(_,channel,sha)=>'Installed '+sha.slice(0,10))
+  if(!x.Busy&&x.Status?.startsWith('Update failed')){
+   $('buildResult').textContent='Last dashboard update failed.'+x.Status.slice('Update failed.'.length)
+  }
   const tracking=updateBusy||Op==='installUpdate'
   if(x.Busy){
    updateProgress('Updating BrokkrMedia',$('buildResult').textContent||'Update requested',true)

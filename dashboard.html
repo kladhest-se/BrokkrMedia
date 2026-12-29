@@ -34,7 +34,15 @@
 </div>
 <footer><button id="cancelKey">Cancel</button><button class="primary" form="clientForm" id="saveClient">Create client</button></footer>
 </dialog>
-<nav><button data-page="overview" class="selected">Overview</button><button data-page="jobs">Jobs</button><button data-page="history">History</button><button data-page="logs">Logs</button><button data-page="clients">Clients</button><button data-page="worker">Worker</button><button data-page="settings">Settings</button></nav>
+<nav>
+<button data-page="overview" class="selected"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v10H3zM14 3h7v6h-7zM3 17h7v4H3zM14 13h7v8h-7z"/></svg>Overview</button>
+<button data-page="jobs"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6l2 2 4-5M12 6h9M3 15l2 2 4-5M12 15h9"/></svg>Jobs</button>
+<button data-page="history"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 1 7M3 4v6h6M12 7v5l4 3"/></svg>History</button>
+<button data-page="logs"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3h14v18H5zM8 8h8M8 12h8M8 16h5"/></svg>Logs</button>
+<button data-page="clients"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 8a3.5 3.5 0 1 0-7 0 3.5 3.5 0 0 0 7 0M5 20v-1a6.5 5 0 0 1 13 0v1M18 5a3 3 0 0 1 0 6M20 14q2 1 2 5"/></svg>Clients</button>
+<button data-page="worker"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3M19 9h3m-3 6h3"/></svg>Worker</button>
+<button data-page="settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h5m4 0h9M3 12h11m4 0h3M3 18h5m4 0h9M8 4h4v4H8zM14 10h4v4h-4zM8 16h4v4H8z"/></svg>Settings</button>
+</nav>
 <p class="danger" id="openWarning" hidden>Sign-in off · Network users can manage jobs, reveal keys and install updates.</p><p id="notice" role="alert"></p>
 <section id="overview">
 <div class="row"><h1>Conversion queue</h1><button id="pause"></button></div>
